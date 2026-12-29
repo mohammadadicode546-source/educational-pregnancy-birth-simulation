@@ -1608,7 +1608,7 @@
         document.getElementById('shoulderAlert').style.display = state.presentation === 'shoulder' ? 'block' : 'none';
 
         const eb = document.getElementById('eligBox'), bw = document.getElementById('ecvButtons');
-        if (state.babies >= 3) {
+        if (state.babies >= 6) {
           eb.className = 'alert danger'; eb.innerHTML = `<strong>ECV Contraindicated (${state.babies} babies):</strong> Select 1 or 2 babies to practice ECV.`;
           bw.style.opacity = '0.45'; bw.style.pointerEvents = 'none';
         } else if (state.week < 35) {
