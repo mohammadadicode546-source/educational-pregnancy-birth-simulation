@@ -1,0 +1,1994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Expecting v5 — Full Body, Realistic Belly Physics, ECV &amp; Interactive Birth</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-glass: rgba(251, 247, 242, 0.90);
+      --bg-card: #fbf7f2;
+      --bg-dark: rgba(16, 22, 27, 0.93);
+      --ink: #2a211c;
+      --muted: #6f5f55;
+      --accent: #b86f5c;
+      --accent-dark: #914e3d;
+      --teal: #2a7e8c;
+      --sage: #587f62;
+      --warn: #c77b38;
+      --danger: #b84b44;
+      --border: rgba(88, 66, 54, 0.16);
+      --shadow: 0 12px 32px rgba(28, 20, 16, 0.18);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #1e1a17;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--ink); user-select: none;
+    }
+    #simCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; touch-action: none; cursor: grab;
+    }
+    #simCanvas:active { cursor: grabbing; }
+
+    .glass {
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border); box-shadow: var(--shadow);
+      border-radius: 15px;
+    }
+
+    #topLeft {
+      position: fixed; top: 12px; left: 12px; z-index: 20;
+      padding: 9px 13px; max-width: min(300px, 56vw);
+    }
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    #hudTitle { font-size: 15.5px; font-weight: 700; }
+    .badge {
+      font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: rgba(184,111,92,0.14); color: var(--accent-dark);
+    }
+    .badge.teal { background: rgba(42,126,140,0.14); color: #1b5964; }
+    .badge.warn { background: rgba(199,123,56,0.16); color: #8c4f18; }
+    .badge.ok { background: rgba(88,127,98,0.16); color: #274a30; }
+    #hudSub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    #topRight {
+      position: fixed; top: 12px; right: 12px; z-index: 20;
+      display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 58vw;
+    }
+    .mode-btn {
+      background: var(--bg-glass); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 10px; font-size: 11.5px; font-weight: 600;
+      color: var(--ink); cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+    }
+    .mode-btn:hover { background: #fff; }
+    .mode-btn.active { background: var(--teal); color: #fff; border-color: var(--teal); }
+    .mode-btn.skin.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    /* Live Sonogram Monitor (Left, opens in Exam mode) */
+    #usPanel {
+      position: fixed; top: 82px; left: 12px; z-index: 22;
+      width: min(295px, calc(100vw - 24px));
+      background: var(--bg-dark); color: #e8f0f4;
+      border: 1px solid rgba(120,175,190,0.34); border-radius: 14px;
+      padding: 9px; box-shadow: 0 18px 40px rgba(0,0,0,0.38);
+      display: none; flex-direction: column; gap: 6px;
+    }
+    #usPanel.open { display: flex; }
+    .us-head { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: #8ad6e3; cursor: move; touch-action: none; user-select: none; padding: 2px 2px 4px; }
+    #usCanvas { width: 100%; height: 155px; border-radius: 8px; background: #04070a; display: block; }
+    #fhrCanvas { width: 100%; height: 42px; border-radius: 7px; background: #060c10; display: block; border: 1px solid rgba(138,214,227,0.18); }
+    .us-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; text-align: center; font-size: 10px; color: #9db6c2; }
+    .us-metrics div { background: rgba(255,255,255,0.06); padding: 4px 2px; border-radius: 6px; }
+    .us-metrics b { display: block; font-size: 12px; color: #fff; }
+    .us-btns { display: flex; gap: 4px; }
+    .us-btn {
+      flex: 1; padding: 5px; border-radius: 6px; font-size: 10.5px; font-weight: 600;
+      border: 1px solid rgba(138,214,227,0.3); background: rgba(42,126,140,0.22);
+      color: #e4f6f9; cursor: pointer;
+    }
+    .us-btn.on { background: var(--teal); color: #fff; }
+
+    /* Right Drawer */
+    .drawer {
+      position: fixed; top: 56px; right: 12px; z-index: 24;
+      width: min(310px, calc(100vw - 24px)); max-height: calc(100vh - 180px);
+      overflow-y: auto; padding: 12px; display: none; flex-direction: column; gap: 7px;
+    }
+    .drawer.open { display: flex; }
+    .drawer h3 { margin: 0; font-size: 13px; font-weight: 700; }
+    .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; }
+    .ctrl-row select { padding: 4px 7px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 11.5px; }
+    .swatches { display: flex; gap: 6px; }
+    .swatch { width: 21px; height: 21px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.2); }
+    .swatch.sel { border-color: var(--ink); transform: scale(1.1); }
+    .meter-label { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+    .track { height: 6px; border-radius: 99px; background: rgba(42,33,28,0.12); overflow: hidden; }
+    .fill { height: 100%; border-radius: 99px; background: var(--sage); transition: width 0.2s; }
+    .fill.teal { background: var(--teal); }
+    .fill.warn { background: var(--warn); }
+    .fill.danger { background: var(--danger); }
+    .alert {
+      font-size: 10.5px; line-height: 1.38; padding: 7px 9px; border-radius: 9px;
+      background: rgba(199,123,56,0.14); border: 1px solid rgba(199,123,56,0.35); color: #6d3b10;
+    }
+    .alert.good { background: rgba(88,127,98,0.14); border-color: rgba(88,127,98,0.35); color: #274a30; }
+    .alert.danger { background: rgba(184,75,68,0.13); border-color: rgba(184,75,68,0.35); color: #742520; }
+    .step-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .btn {
+      padding: 7px 8px; border-radius: 9px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.85); color: var(--ink); font-size: 11px; font-weight: 600;
+      cursor: pointer; text-align: center;
+    }
+    .btn:hover { background: #fff; }
+    .btn.primary { background: var(--teal); color: #fff; border-color: var(--teal); }
+    .btn.warm { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.active-btn { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .step-item { display: flex; align-items: center; gap: 6px; font-size: 10.5px; padding: 4px 6px; border-radius: 7px; background: rgba(255,255,255,0.55); }
+    .step-item.done { background: rgba(88,127,98,0.14); color: #25472d; font-weight: 600; }
+
+    /* Bottom Dock */
+    #bottomDock {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 22; padding: 9px 13px; width: min(700px, calc(100vw - 20px));
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .slider-row { display: flex; align-items: center; gap: 9px; font-size: 11.5px; font-weight: 700; }
+    #weekSlider { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    #shapeLabel { font-size: 10.5px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+    .action-row { display: flex; gap: 5px; flex-wrap: wrap; }
+    .action-row .btn { flex: 1; min-width: 78px; }
+
+    #toast {
+      position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
+      z-index: 40; padding: 7px 14px; border-radius: 999px;
+      background: rgba(32,24,20,0.92); color: #fff; font-size: 11.5px; font-weight: 500;
+      pointer-events: none; opacity: 0; transition: opacity 0.2s; max-width: 90vw; text-align: center;
+    }
+
+
+
+    body.ui-hidden #topLeft,
+    body.ui-hidden #usPanel,
+    body.ui-hidden #ecvPanel,
+    body.ui-hidden #laborPanel,
+    body.ui-hidden #bottomDock,
+    body.ui-hidden #topRight button:not(#btnHideUI) { display: none !important; }
+    body.ui-hidden #btnHideUI { opacity: 0.72; }
+    body.ui-hidden #btnHideUI:hover { opacity: 1; }
+
+    .mode-btn.birth { border-color: rgba(184,75,68,0.45); color: #7a2a24; }
+    .mode-btn.birth.active { background: var(--danger); color: #fff; border-color: var(--danger); }
+    #laborPanel {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 25; width: min(560px, calc(100vw - 24px));
+      background: rgba(25, 19, 18, 0.92); color: #f6ede6;
+      border: 1px solid rgba(224,160,136,0.35); border-radius: 16px;
+      padding: 11px 13px; box-shadow: 0 18px 42px rgba(0,0,0,0.45);
+      display: none; flex-direction: column; gap: 7px;
+      backdrop-filter: blur(12px);
+    }
+    #laborPanel.open { display: flex; }
+    body.labor-mode #bottomDock { opacity: 0; pointer-events: none; }
+    body.labor-mode #usPanel { top: 68px; bottom: auto; width: 240px; }
+    .labor-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .labor-stage-title { font-size: 13px; font-weight: 700; color: #ffcfba; }
+    .labor-sub { font-size: 11px; color: #cbb6a9; }
+    #tocoCanvas { width: 100%; height: 54px; border-radius: 8px; background: #0c0909; border: 1px solid rgba(255,207,186,0.2); display: block; }
+    .labor-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; font-size: 10px; color: #cbb6a9; text-align: center; }
+    .labor-metrics div { background: rgba(255,255,255,0.06); padding: 4px 3px; border-radius: 7px; }
+    .labor-metrics b { display: block; font-size: 12.5px; color: #fff; }
+    .labor-cue {
+      font-size: 11.5px; font-weight: 600; text-align: center; padding: 6px 9px; border-radius: 9px;
+      background: rgba(255,190,120,0.14); color: #ffe2bc; border: 1px solid rgba(255,190,120,0.3);
+    }
+    .labor-cue.push { background: rgba(184,75,68,0.28); color: #ffded9; border-color: rgba(255,130,115,0.55); }
+    .labor-cue.good { background: rgba(88,127,98,0.30); color: #d5f5dc; border-color: rgba(120,210,145,0.5); }
+    .labor-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    #btnPush {
+      flex: 2; min-width: 140px; padding: 11px 12px; font-size: 13.5px; font-weight: 800; letter-spacing: 0.4px;
+      border-radius: 10px; border: 1px solid rgba(255,170,150,0.6);
+      background: linear-gradient(135deg, #b84b44, #d66556); color: #fff; cursor: pointer;
+      box-shadow: 0 6px 18px rgba(184,75,68,0.38);
+    }
+    #btnPush:active, #btnPush.pressing { transform: scale(0.97); background: linear-gradient(135deg, #963832, #b84b44); }
+    #btnPush:disabled { opacity: 0.45; cursor: not-allowed; }
+    .l-btn {
+      flex: 1; min-width: 82px; padding: 9px 8px; font-size: 11px; font-weight: 700;
+      border-radius: 10px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.1); color: #f6ede6; cursor: pointer;
+    }
+    .l-btn:hover { background: rgba(255,255,255,0.18); }
+    .l-btn.teal { background: rgba(42,126,140,0.55); border-color: rgba(120,210,224,0.45); }
+    .l-btn.warn { background: rgba(199,123,56,0.55); border-color: rgba(255,190,115,0.5); }
+    .birth-progress-wrap { height: 7px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
+    .birth-progress-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #f0b27a, #e26d5c, #7bd1a2); width: 0%; transition: width 0.15s; }
+    #dystociaBox { display: none; gap: 5px; }
+    #dystociaBox.open { display: flex; }
+
+    @media (max-width: 780px) {
+      #usPanel { width: 215px; top: auto; bottom: 128px; }
+      #usCanvas { height: 110px; }
+      .drawer { width: min(260px, 60vw); max-height: 46vh; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="simCanvas"></canvas>
+  <div id="toast"></div>
+
+  <div id="topLeft" class="glass">
+    <div class="row">
+      <span id="hudTitle">Week 37 • Breech</span>
+      <span id="hudAngle" class="badge teal">180°</span>
+      <span id="hudFhrBadge" class="badge ok">142 bpm</span>
+    </div>
+    <div id="hudSub">3P Body • WASD walk • V 1P/3P • K hand • L top • Space push (Labor)</div>
+  </div>
+
+  <div id="topRight">
+    <button id="btnCam" class="mode-btn skin active" title="Toggle 1P / 3P Camera (V)">Cam: 3P</button>
+    <button id="btnExam" class="mode-btn" title="Recline on Exam Bed for Ultrasound & ECV">Exam Bed</button>
+    <button id="btnXray" class="mode-btn" title="See 3D fetus rotating inside belly">X-Ray</button>
+    <button id="btnLabor" class="mode-btn birth" title="Start Interactive Labor & Birth">Labor &amp; Birth</button>
+    <button id="btnMute" class="mode-btn" title="Toggle Sound">Sound: ON</button>
+    <button id="btnHideUI" class="mode-btn" title="Hide/Show all overlays (H)">Hide UI (H)</button>
+    <button id="btnExamCam" class="mode-btn" title="Cycle Exam/ECV/Birth Camera (C): Side / Top ECV / Birth Front">View: Side</button>
+    <button id="btnPanel" class="mode-btn active" title="Toggle ECV & Bump panel">ECV Panel</button>
+  </div>
+
+  <!-- Live Procedural B-Mode Ultrasound + Doppler Monitor -->
+  <div id="usPanel">
+    <div class="us-head">
+      <span title="Drag to move ultrasound window">⠿ LIVE B-MODE &amp; COLOR DOPPLER</span>
+      <button id="btnCloseExam" class="us-btn" style="flex:0 0 auto;background:rgba(184,75,68,0.4);">Exit</button>
+    </div>
+    <canvas id="usCanvas" width="300" height="155"></canvas>
+    <canvas id="fhrCanvas" width="300" height="42"></canvas>
+    <div class="us-metrics">
+      <div>FHR<b id="usFhr">142 bpm</b></div>
+      <div>Lie<b id="usLie">Breech</b></div>
+      <div>MVP Fluid<b id="usFluid">4.9 cm</b></div>
+    </div>
+    <div class="us-btns">
+      <button id="btnToolHand" class="us-btn on">Hand</button>
+      <button id="btnToolProbe" class="us-btn">Probe</button>
+      <button id="btnDoppler" class="us-btn on">Doppler</button>
+      <button id="btnBio" class="us-btn">Bio</button>
+    </div>
+  </div>
+
+  <!-- Right ECV & Bump Controls Drawer -->
+  <div id="ecvPanel" class="glass drawer open">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+      <h3>Belly, Bump Shape &amp; ECV</h3>
+      <div style="display:flex;gap:4px;">
+        <button id="btnTopEcvCam" class="btn" style="padding:3px 7px;font-size:10px;white-space:nowrap;" title="Overhead Top View for ECV">Top View</button>
+        <button id="btnEcvOverlay" class="btn" style="padding:3px 8px;font-size:10px;white-space:nowrap;" title="Toggle Overlay ON/OFF (H)">Overlay: ON</button>
+      </div>
+    </div>
+
+    <div class="ctrl-row">
+      <span>Babies</span>
+      <select id="selBabies">
+        <option value="1" selected>1 (Singleton — ECV eligible)</option>
+        <option value="2">2 (Twins)</option>
+        <option value="3">3 (Triplets)</option>
+        <option value="4">4 (Quadruplets)</option>
+        <option value="5">5 (Quintuplets)</option>
+        <option value="6">6 (Sextuplets)</option>
+      </select>
+    </div>
+
+    <div class="ctrl-row">
+      <span>Presentation</span>
+      <select id="selPres">
+        <option value="breech" selected>Breech (180°)</option>
+        <option value="transverse">Transverse Lie (90°)</option>
+        <option value="shoulder">Shoulder Complication (90°)</option>
+        <option value="cephalic">Cephalic / Head-down (0°)</option>
+      </select>
+    </div>
+
+    <div class="ctrl-row">
+      <span>Skin Tone</span>
+      <div class="swatches" id="skinSwatches"></div>
+    </div>
+
+    <div class="ctrl-row">
+      <span>Top Color</span>
+      <select id="selTop">
+        <option value="#b98f86" selected>Warm Rose</option>
+        <option value="#6e8c78">Sage Knit</option>
+        <option value="#d7cfc4">Oat Cream</option>
+        <option value="#6f7d94">Soft Slate</option>
+      </select>
+    </div>
+
+    <div id="eligBox" class="alert good"></div>
+
+    <div>
+      <div class="meter-label"><span>Rotation Progress (to Cephalic 0°)</span><span id="lblDeg">180°</span></div>
+      <div class="track"><div id="barProg" class="fill teal" style="width:0%;"></div></div>
+    </div>
+    <div>
+      <div class="meter-label"><span>Uterine Tone / Tension</span><span id="lblTone">20%</span></div>
+      <div class="track"><div id="barTone" class="fill" style="width:20%;"></div></div>
+    </div>
+    <div>
+      <div class="meter-label"><span>Live Fetal Heart Rate</span><span id="lblFhr">142 bpm</span></div>
+      <div class="track"><div id="barFhr" class="fill" style="width:70%;"></div></div>
+    </div>
+
+    <div class="step-grid" id="ecvButtons">
+      <button id="bPrep" class="btn">1. Consent &amp; Toco</button>
+      <button id="bElevate" class="btn">2. Elevate Breech</button>
+      <button id="bRoll" class="btn primary">3. Forward Roll (-30°)</button>
+      <button id="bPause" class="btn">Pause &amp; Recover</button>
+    </div>
+    <button id="bResetEcv" class="btn" style="width:100%;">Reset Procedure</button>
+
+    <div id="stepList" style="display:flex;flex-direction:column;gap:3px;"></div>
+    <div id="shoulderAlert" class="alert danger" style="display:none;">
+      <strong>Shoulder Presentation / Dystocia:</strong> Never apply fundal pressure. Perform <strong>McRoberts maneuver</strong> + <strong>suprapubic pressure</strong> (Rubin I).
+    </div>
+  </div>
+
+
+  <!-- Interactive Labor, Contractions & Birth Panel -->
+  <div id="laborPanel">
+    <div class="labor-top">
+      <div>
+        <div id="laborStageTitle" class="labor-stage-title">Stage 1: Early Labor</div>
+        <div id="laborSub" class="labor-sub">Contractions building • Press Breathe (B) during waves</div>
+      </div>
+      <div style="display:flex;gap:5px;">
+        <button id="btnBirthFrontCam" class="l-btn" style="flex:0 0 auto;padding:5px 9px;" title="Front camera positioned between flexed legs for crowning & delivery">Birth Cam</button>
+        <button id="btnTopLaborCam" class="l-btn" style="flex:0 0 auto;padding:5px 9px;" title="Overhead top view">Top Cam</button>
+        <button id="btnSkipPush" class="l-btn teal" style="flex:0 0 auto;padding:5px 9px;">Jump to Pushing</button>
+        <button id="btnExitLabor" class="l-btn" style="flex:0 0 auto;padding:5px 9px;">Exit</button>
+      </div>
+    </div>
+    <canvas id="tocoCanvas" width="520" height="54"></canvas>
+    <div class="labor-metrics">
+      <div>Dilation<b id="lDilation">2.0 cm</b></div>
+      <div>Contraction<b id="lWave">0%</b></div>
+      <div>Station<b id="lStation">-2</b></div>
+      <div>Stamina<b id="lStamina">100%</b></div>
+    </div>
+    <div class="birth-progress-wrap"><div id="lBirthBar" class="birth-progress-fill"></div></div>
+    <div id="laborCue" class="labor-cue">Wait for a contraction wave to peak, then hold or tap SPACE to push!</div>
+    <div id="dystociaBox">
+      <button id="btnMcRoberts" class="l-btn warn">1. McRoberts Maneuver</button>
+      <button id="btnSuprapubic" class="l-btn warn">2. Suprapubic Pressure</button>
+    </div>
+    <div id="fundalWrap" style="display:flex;align-items:center;gap:8px;font-size:10.5px;color:#e6d5ca;">
+      <span style="white-space:nowrap;font-weight:600;">Fundal Pressure (F)</span>
+      <div class="birth-progress-wrap" style="flex:1;height:6px;"><div id="lFundalBar" style="height:100%;width:0%;border-radius:99px;background:#7bd1a2;transition:width 0.08s;"></div></div>
+      <span id="lFundalLbl" style="min-width:34px;text-align:right;font-weight:700;">0%</span>
+    </div>
+    <div id="fundalWarn" style="font-size:10px;color:#f3c8aa;background:rgba(199,123,56,0.16);border:1px solid rgba(199,123,56,0.35);padding:4px 8px;border-radius:7px;">
+      Educational sim only — keep pressure in the green zone (30–70%). Routine fundal pressure is discouraged in clinical guidelines &amp; strictly avoided in shoulder dystocia.
+    </div>
+    <div class="labor-actions">
+      <button id="btnBreathe" class="l-btn teal">Breathe (B)</button>
+      <button id="btnFundal" class="l-btn warn" disabled title="Hold F or press & hold button to apply steady fundal pressure at top of belly">Hold Fundal (F)</button>
+      <button id="btnPush" disabled>HOLD SPACE TO PUSH</button>
+      <button id="btnPlacenta" class="l-btn" style="display:none;background:rgba(88,127,98,0.65);">Deliver Placenta</button>
+      <button id="btnResetLabor" class="l-btn" style="flex:0.5;">Restart</button>
+    </div>
+  </div>
+
+  <!-- Bottom Dock -->
+  <div id="bottomDock" class="glass">
+    <div class="slider-row">
+      <label for="weekSlider" id="weekVal">Week 37</label>
+      <input type="range" id="weekSlider" min="12" max="40" value="37" />
+      <span id="shapeLabel">Compact oval (D-shape)</span>
+    </div>
+    <div class="action-row">
+      <button id="btnHand" class="btn">Hand on Belly (K)</button>
+      <button id="btnTop" class="btn">Lift Top (L)</button>
+      <button id="btnKick" class="btn warm">Trigger Kick</button>
+      <button id="btnAutoRoll" class="btn primary">Demo Full ECV</button>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    const SKIN_TONES = {
+      fair:   { base: '#f2ccb2', shade: '#d49a7c', blush: '#e9a293', striae: '#d99999', linea: '#b97e62' },
+      light:  { base: '#e4b391', shade: '#c08560', blush: '#d68a78', striae: '#c8887f', linea: '#9f694d' },
+      medium: { base: '#c98e68', shade: '#9e6644', blush: '#b56e57', striae: '#ad7261', linea: '#7d4d35' },
+      tan:    { base: '#ad714c', shade: '#824c2e', blush: '#9b583e', striae: '#945d4a', linea: '#643823' },
+      deep:   { base: '#754730', shade: '#4e2b1a', blush: '#683827', striae: '#633c2d', linea: '#3b1f13' }
+    };
+
+    const BUMP_SHAPES = {
+      1: { name: 'Compact oval (D-shape)', rx: 0.165, ry: 0.16, rz: 0.165, yShift: -0.01 },
+      2: { name: 'Wide rounded dome',      rx: 0.195, ry: 0.175, rz: 0.198, yShift: 0.00 },
+      3: { name: 'High-low broad globe',   rx: 0.215, ry: 0.188, rz: 0.222, yShift: 0.012 },
+      4: { name: 'Expansive full globe',   rx: 0.228, ry: 0.198, rz: 0.242, yShift: 0.018 },
+      5: { name: 'High-wide deep dome',    rx: 0.24,  ry: 0.205, rz: 0.258, yShift: 0.022 },
+      6: { name: 'Maximum wraparound dome',rx: 0.252, ry: 0.212, rz: 0.272, yShift: 0.026 }
+    };
+
+    function createSkinMaps(toneKey, week, babies) {
+      const tone = SKIN_TONES[toneKey] || SKIN_TONES.medium;
+      const S = 512;
+      const ac = document.createElement('canvas'); ac.width = ac.height = S; const ax = ac.getContext('2d');
+      const bc = document.createElement('canvas'); bc.width = bc.height = S; const bx = bc.getContext('2d');
+      const rc = document.createElement('canvas'); rc.width = rc.height = S; const rx = rc.getContext('2d');
+
+      const g = ax.createRadialGradient(S*0.5, S*0.47, S*0.05, S*0.5, S*0.5, S*0.56);
+      g.addColorStop(0, tone.base); g.addColorStop(0.65, tone.base); g.addColorStop(1, tone.shade);
+      ax.fillStyle = g; ax.fillRect(0, 0, S, S);
+      const bl = ax.createRadialGradient(S*0.5, S*0.52, S*0.04, S*0.5, S*0.52, S*0.3);
+      bl.addColorStop(0, tone.blush + '3a'); bl.addColorStop(1, tone.blush + '00');
+      ax.fillStyle = bl; ax.fillRect(0, 0, S, S);
+
+      bx.fillStyle = '#808080'; bx.fillRect(0, 0, S, S);
+      rx.fillStyle = '#9c9c9c'; rx.fillRect(0, 0, S, S);
+
+      let seed = 4242;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+      for (let i = 0; i < 4800; i++) {
+        const x = rnd()*S, y = rnd()*S, a = 0.025 + rnd()*0.045;
+        ax.fillStyle = rnd() > 0.5 ? `rgba(255,245,235,${a})` : `rgba(50,24,14,${a})`;
+        ax.fillRect(x, y, 1.5, 1.5);
+        const bv = rnd() > 0.5 ? 140 : 116;
+        bx.fillStyle = `rgba(${bv},${bv},${bv},0.34)`; bx.fillRect(x, y, 1.5, 1.5);
+      }
+
+      // Linea nigra
+      if (week >= 14) {
+        const lg = ax.createLinearGradient(S*0.5-6, 0, S*0.5+6, 0);
+        lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.5, tone.linea); lg.addColorStop(1, 'rgba(0,0,0,0)');
+        ax.save(); ax.globalAlpha = Math.min(0.42, ((week - 14) / 22) * 0.42); ax.fillStyle = lg;
+        ax.fillRect(S*0.5-6, S*0.18, 12, S*0.68); ax.restore();
+      }
+
+      // Stretch marks (striae)
+      const sf = Math.max(0, Math.min(1, ((week - 18) / 22) * (0.65 + (babies - 1) * 0.14)));
+      if (sf > 0.12) {
+        const n = Math.floor(sf * (14 + babies * 5));
+        for (let i = 0; i < n; i++) {
+          const side = i % 2 === 0 ? -1 : 1;
+          const sx = S * (0.5 + side * (0.11 + rnd() * 0.22));
+          const sy = S * (0.40 + rnd() * 0.34);
+          const len = 24 + rnd() * 54 * sf;
+          const ang = side * (0.35 + rnd() * 0.55) + Math.PI * 0.5;
+          ax.save(); ax.strokeStyle = tone.striae; ax.globalAlpha = 0.08 + rnd() * 0.14 * sf;
+          ax.lineWidth = 1.3 + rnd() * 1.6; ax.lineCap = 'round';
+          ax.beginPath(); ax.moveTo(sx, sy);
+          ax.quadraticCurveTo(sx + Math.cos(ang)*len*0.5 + side*5, sy + Math.sin(ang)*len*0.5, sx + Math.cos(ang)*len, sy + Math.sin(ang)*len);
+          ax.stroke(); ax.restore();
+        }
+      }
+
+      // Realistic shaded navel
+      const nx = S*0.5, ny = S*0.51;
+      const flat = Math.min(1, Math.max(0, (week - 20) / 18) * (0.65 + babies * 0.1));
+      const nr = 10 + flat * 4;
+      const ng = ax.createRadialGradient(nx, ny - 2, 1, nx, ny, nr);
+      ng.addColorStop(0, flat < 0.7 ? tone.shade : tone.base);
+      ng.addColorStop(0.58, tone.shade + 'bb'); ng.addColorStop(1, tone.base + '00');
+      ax.fillStyle = ng; ax.beginPath(); ax.ellipse(nx, ny, nr*0.92, nr*1.08, 0, 0, Math.PI*2); ax.fill();
+
+      const nbg = bx.createRadialGradient(nx, ny, 1, nx, ny, nr);
+      nbg.addColorStop(0, flat < 0.7 ? '#343434' : '#b8b8b8'); nbg.addColorStop(1, '#808080');
+      bx.fillStyle = nbg; bx.beginPath(); bx.ellipse(nx, ny, nr*0.92, nr*1.08, 0, 0, Math.PI*2); bx.fill();
+
+      const rg = rx.createRadialGradient(S*0.5, S*0.46, 12, S*0.5, S*0.5, S*0.4);
+      rg.addColorStop(0, '#787878'); rg.addColorStop(1, '#bdbdbd');
+      rx.fillStyle = rg; rx.fillRect(0, 0, S, S);
+      return { ac, bc, rc };
+    }
+
+    function createFabricTexture(hex) {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = hex; ctx.fillRect(0, 0, 256, 256);
+      for (let x = 0; x < 256; x += 4) {
+        ctx.fillStyle = x % 8 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+        ctx.fillRect(x, 0, 2, 256);
+      }
+      return c;
+    }
+
+    function makeWoodTex(base, plank) {
+      const c = document.createElement('canvas'); c.width = c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = base; ctx.fillRect(0, 0, 512, 512);
+      for (let y = 0; y < 512; y += 64) {
+        ctx.fillStyle = plank; ctx.fillRect(0, y, 512, 2);
+        ctx.fillRect((y/64)%2===0?256:128, y, 2, 64);
+      }
+      return c;
+    }
+
+    class SoundEngine {
+      constructor() { this.ctx = null; this.muted = false; }
+      unlock() {
+        if (this.muted) return;
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      }
+      playKick() {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(76, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.16);
+        g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.28, t + 0.015); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.24);
+      }
+      playDoppler(sig) {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running' || sig < 0.08) return;
+        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'triangle'; o.frequency.setValueAtTime(176, t); o.frequency.exponentialRampToValueAtTime(94, t + 0.08);
+        g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.04 * sig, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + 0.092);
+        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.1);
+      }
+      playChime(f) {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'triangle'; o.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.012); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.16);
+      }
+      playHeartbeat(loud = 1.0) {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime;
+        [[0, 62, 0.18 * loud, 0.09], [0.16, 48, 0.12 * loud, 0.08]].forEach(([off, freq, amp, dur]) => {
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(freq, t + off);
+          o.frequency.exponentialRampToValueAtTime(30, t + off + dur);
+          g.gain.setValueAtTime(0.001, t + off);
+          g.gain.linearRampToValueAtTime(amp, t + off + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, t + off + dur);
+          o.connect(g); g.connect(this.ctx.destination); o.start(t + off); o.stop(t + off + dur + 0.02);
+        });
+      }
+      playNoiseBurst(dur, filterFreq, q, amp, fEnd) {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime;
+        const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const srcN = this.ctx.createBufferSource(); srcN.buffer = buf;
+        const filt = this.ctx.createBiquadFilter(); filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(filterFreq, t);
+        if (fEnd) filt.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
+        filt.Q.value = q;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(amp, t + Math.min(0.06, dur * 0.2));
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        srcN.connect(filt); filt.connect(g); g.connect(this.ctx.destination);
+        srcN.start(t); srcN.stop(t + dur + 0.02);
+      }
+      playBreath() {
+        this.playNoiseBurst(0.45, 780, 1.4, 0.075, 480);
+      }
+      playWaterBreak() {
+        this.playNoiseBurst(0.62, 1100, 0.8, 0.13, 320);
+      }
+      playContractionHum(intensity) {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running' || intensity < 0.2) return;
+        const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(52 + intensity * 18, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.025 * intensity, t + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.58);
+      }
+      // Formant-shaped vocalization for pushing grunt / groan / intense labor cry
+      playVocal(type = 'grunt') {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime;
+        const isScream = type === 'scream';
+        const isPeak = type === 'peak';
+        const dur = isScream ? 0.82 : (isPeak ? 0.58 : 0.36);
+        const fStart = isScream ? 520 : (isPeak ? 360 : 210);
+        const fPeak  = isScream ? 840 : (isPeak ? 510 : 255);
+        const fEnd   = isScream ? 420 : (isPeak ? 270 : 165);
+        const amp    = isScream ? 0.14 : (isPeak ? 0.10 : 0.085);
+
+        const o = this.ctx.createOscillator();
+        const o2 = this.ctx.createOscillator();
+        const filt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        o.type = 'sawtooth'; o2.type = 'triangle';
+        o.frequency.setValueAtTime(fStart, t);
+        o.frequency.linearRampToValueAtTime(fPeak, t + dur * 0.28);
+        o.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
+        o2.frequency.setValueAtTime(fStart * 0.99, t);
+        o2.frequency.linearRampToValueAtTime(fPeak * 1.005, t + dur * 0.28);
+        o2.frequency.exponentialRampToValueAtTime(fEnd * 0.98, t + dur);
+
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(isScream ? 1350 : 720, t);
+        filt.frequency.exponentialRampToValueAtTime(isScream ? 980 : 480, t + dur);
+        filt.Q.value = isScream ? 2.4 : 2.1;
+
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(amp, t + 0.06);
+        g.gain.setValueAtTime(amp * 0.88, t + dur * 0.5);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+        o.connect(filt); o2.connect(filt); filt.connect(g); g.connect(this.ctx.destination);
+        o.start(t); o2.start(t); o.stop(t + dur + 0.03); o2.stop(t + dur + 0.03);
+        if (isScream) this.playNoiseBurst(dur * 0.85, 1900, 1.8, 0.065, 1200);
+      }
+      playBabyCry() {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const t = this.ctx.currentTime;
+        [0, 0.62, 1.3].forEach((off, idx) => {
+          const d = 0.48 + (idx === 1 ? 0.08 : 0);
+          const o = this.ctx.createOscillator();
+          const filt = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          o.type = 'sawtooth';
+          o.frequency.setValueAtTime(480, t + off);
+          o.frequency.linearRampToValueAtTime(760 - idx * 40, t + off + 0.14);
+          o.frequency.exponentialRampToValueAtTime(420, t + off + d);
+          filt.type = 'bandpass'; filt.frequency.setValueAtTime(1650, t + off); filt.Q.value = 3.2;
+          g.gain.setValueAtTime(0.001, t + off);
+          g.gain.linearRampToValueAtTime(0.11, t + off + 0.05);
+          g.gain.exponentialRampToValueAtTime(0.001, t + off + d);
+          o.connect(filt); filt.connect(g); g.connect(this.ctx.destination);
+          o.start(t + off); o.stop(t + off + d + 0.03);
+        });
+      }
+    }
+
+    // -------- Main Application --------
+    window.addEventListener('load', () => {
+      if (!window.THREE) return;
+
+      const state = {
+        week: 37, babies: 1, skinTone: 'medium', topColor: '#b98f86',
+        presentation: 'breech', camMode: '3p', examActive: false, examTool: 'hand',
+        xray: false, topLifted: true, handOnBelly: false,
+        rollDeg: 180, targetRollDeg: 180, tone: 20, fhr: 142,
+        prepDone: false, elevated: false, ecvDone: false, autoRolling: false,
+        fhrHist: new Array(90).fill(142), probeU: 0, probeV: 0, handU: 0, handV: 0,
+        // Labor & Interactive Delivery state
+        laborActive: false,
+        laborStage: 'early', // early | active | transition | pushing | crowning | head_out | shoulders | born | placenta | complete
+        dilation: 2.0,       // cm (0 -> 10)
+        waterBroken: false,
+        wavePhase: 0,
+        waveVal: 0,          // 0..1 contraction intensity
+        waveHist: new Array(110).fill(0),
+        stamina: 100,        // 0..100
+        birthProg: 0,        // 0..100 (0-45 descent, 45-68 crowning, 68-82 head_out, 82-95 shoulders, 95-100 full baby out)
+        isPushing: false,
+        pushCooldown: 0,
+        babiesDelivered: 0,
+        mcRobertsDone: false,
+        suprapubicDone: false,
+        dystociaResolved: false,
+        screamCooldown: 0,
+        hbTimer: 0,
+        tocoHumTimer: 0,
+        bornTime: 0,
+        fundalHolding: false,
+        fundalPressure: 0,  // 0..100 (safe green zone 30..70, >82 too hard!)
+        examCamMode: 'side' // 'side' | 'top' (ECV overhead) | 'birth' (front of flexed legs)
+      };
+
+      const canvas = document.getElementById('simCanvas');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xd2e3f2);
+      scene.fog = new THREE.Fog(0xdce9f5, 11, 28);
+      const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.04, 50);
+
+      // Warm balanced lighting (no overexposure or shadow acne)
+      scene.add(new THREE.HemisphereLight(0xfff4e6, 0xb89f85, 0.68));
+      const sun = new THREE.DirectionalLight(0xffebd0, 0.82);
+      sun.position.set(4, 6.5, 5); sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.002;
+      sun.shadow.camera.left = -7; sun.shadow.camera.right = 7; sun.shadow.camera.top = 7; sun.shadow.camera.bottom = -7;
+      scene.add(sun);
+      const rim = new THREE.DirectionalLight(0xcbe2f5, 0.42);
+      rim.position.set(-4, 2.5, -3.5); scene.add(rim);
+
+      // Cozy Sunlit Home + Clinical Exam Bed
+      const woodTex = new THREE.CanvasTexture(makeWoodTex('#c6a482', '#ab8964'));
+      woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(6, 5);
+      const addBox = (w,h,d,x,y,z,mat) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
+        m.position.set(x,y,z); m.receiveShadow = true; m.castShadow = y > 0.12; scene.add(m); return m;
+      };
+      const wallM = new THREE.MeshStandardMaterial({ color: 0xefe8df, roughness: 0.92 });
+      addBox(12, 0.1, 10, 0, -0.05, 0, new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.6 }));
+      addBox(12, 3.0, 0.2, 0, 1.5, -4.8, wallM);
+      addBox(0.2, 3.0, 10, -5.8, 1.5, 0, wallM);
+      addBox(0.2, 3.0, 10, 5.8, 1.5, 0, wallM);
+      addBox(3.4, 0.02, 2.6, -1.6, 0.01, 1.2, new THREE.MeshStandardMaterial({ color: 0xe6d6c3, roughness: 0.95 }));
+      addBox(2.2, 0.46, 0.9, -2.0, 0.23, 3.0, new THREE.MeshStandardMaterial({ color: 0xc0a092, roughness: 0.88 }));
+      // Exam Bed & Ultrasound Cart
+      addBox(2.0, 0.56, 0.88, 3.2, 0.28, 1.8, new THREE.MeshStandardMaterial({ color: 0xd0d6dc, roughness: 0.35, metalness: 0.55 }));
+      addBox(2.04, 0.12, 0.92, 3.2, 0.62, 1.8, new THREE.MeshStandardMaterial({ color: 0x6f8e99, roughness: 0.55 }));
+      addBox(0.5, 0.92, 0.46, 3.2, 0.46, 0.72, new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 0.5 }));
+      addBox(0.44, 0.3, 0.05, 3.2, 1.15, 0.75, new THREE.MeshStandardMaterial({ color: 0x0d2b33, emissive: 0x2f8e9e, emissiveIntensity: 0.72 }));
+
+      // -------- FULL ARTICULATED HUMAN PLAYER MODEL (from v2) + PHYSICS BELLY & X-RAY FETUS (from v3) --------
+      const initMaps = createSkinMaps(state.skinTone, state.week, state.babies);
+      const albedoTex = new THREE.CanvasTexture(initMaps.ac);
+      const bumpTex = new THREE.CanvasTexture(initMaps.bc);
+      const roughTex = new THREE.CanvasTexture(initMaps.rc);
+
+      const bellySkinMat = new THREE.MeshStandardMaterial({
+        map: albedoTex, bumpMap: bumpTex, bumpScale: 0.0026,
+        roughnessMap: roughTex, roughness: 0.62, metalness: 0.0,
+        transparent: true, opacity: 1.0, side: THREE.DoubleSide
+      });
+      const plainSkinMat = new THREE.MeshStandardMaterial({ color: SKIN_TONES[state.skinTone].base, roughness: 0.62 });
+      const fabricTex = new THREE.CanvasTexture(createFabricTexture(state.topColor));
+      fabricTex.wrapS = fabricTex.wrapT = THREE.RepeatWrapping; fabricTex.repeat.set(2, 2);
+      const topMat = new THREE.MeshStandardMaterial({ map: fabricTex, roughness: 0.88, side: THREE.DoubleSide });
+      const leggingsMat = new THREE.MeshStandardMaterial({ color: 0x35373b, roughness: 0.85 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0xcab9a7, roughness: 0.7 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16, roughness: 0.65 });
+
+      const playerRoot = new THREE.Group();
+      playerRoot.position.set(0, 0, 0.4);
+      scene.add(playerRoot);
+
+      const hips = new THREE.Group(); hips.position.set(0, 0.89, 0); playerRoot.add(hips);
+      const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.16, 22, 16), leggingsMat);
+      pelvis.scale.set(1.16, 0.72, 0.82); pelvis.position.y = 0.02; pelvis.castShadow = true; hips.add(pelvis);
+
+      function buildLeg(s) {
+        const hip = new THREE.Group(); hip.position.set(s * 0.105, 0, 0);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.062, 0.43, 18), leggingsMat);
+        thigh.position.y = -0.215; thigh.castShadow = true; hip.add(thigh);
+        const knee = new THREE.Group(); knee.position.y = -0.43; hip.add(knee);
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.04, 0.41, 16), leggingsMat);
+        shin.position.y = -0.205; shin.castShadow = true; knee.add(shin);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.055, 0.21), shoeMat);
+        foot.position.set(0, -0.425, 0.045); foot.castShadow = true; knee.add(foot);
+        return { hip, knee };
+      }
+      const leftLeg = buildLeg(-1), rightLeg = buildLeg(1);
+      hips.add(leftLeg.hip); hips.add(rightLeg.hip);
+
+      const spine = new THREE.Group(); spine.position.set(0, 0.06, 0); hips.add(spine);
+      const lowerTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.146, 0.158, 0.30, 32), plainSkinMat);
+      lowerTorso.position.y = 0.14; lowerTorso.scale.set(1.04, 1, 0.77); spine.add(lowerTorso);
+      const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.158, 0.24, 32), topMat);
+      chest.position.y = 0.355; chest.scale.set(1.08, 1, 0.80); chest.castShadow = true; spine.add(chest);
+      const topHem = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.012, 10, 36), topMat);
+      topHem.rotation.x = Math.PI / 2; topHem.position.y = 0.236; topHem.scale.set(1.08, 0.80, 1); spine.add(topHem);
+      const topCollar = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.010, 10, 36), topMat);
+      topCollar.rotation.x = Math.PI / 2; topCollar.position.y = 0.472; topCollar.scale.set(1.06, 0.78, 1); spine.add(topCollar);
+      const bustL = new THREE.Mesh(new THREE.SphereGeometry(0.088, 20, 16), topMat);
+      bustL.position.set(-0.068, 0.358, 0.080); bustL.scale.set(0.96, 0.82, 0.72); spine.add(bustL);
+      const bustR = bustL.clone(); bustR.position.x = 0.070; spine.add(bustR);
+
+      // Soft-Tissue Physics Deformable Belly Mesh attached cleanly to spine!
+      const bellyGeo = new THREE.SphereGeometry(1, 56, 42);
+      const bCount = bellyGeo.attributes.position.count;
+      const bBase = new Float32Array(bellyGeo.attributes.position.array);
+      const dynDisp = new Float32Array(bCount);
+      const dynVel = new Float32Array(bCount);
+      const bellyMesh = new THREE.Mesh(bellyGeo, bellySkinMat);
+      bellyMesh.position.set(0, 0.14, 0.055);
+      bellyMesh.castShadow = true; bellyMesh.receiveShadow = true;
+      spine.add(bellyMesh);
+
+      // Maternity Top Cover Layer (lifts smoothly with L or during Exam)
+      const topGeo = new THREE.SphereGeometry(1, 44, 30, 0, Math.PI * 2, 0, Math.PI * 0.9);
+      const tBase = new Float32Array(topGeo.attributes.position.array);
+      const topMesh = new THREE.Mesh(topGeo, topMat);
+      topMesh.position.set(0, 0.145, 0.055);
+      spine.add(topMesh);
+
+      // Multi-Fetus 3D Cluster (renders exact 1–6 babies scaled to gestation inside belly in X-Ray mode!)
+      const fetusGroup = new THREE.Group();
+      fetusGroup.position.set(0, 0.14, 0.095);
+      spine.add(fetusGroup);
+      const fSkin = new THREE.MeshStandardMaterial({ color: 0xe6baa4, roughness: 0.62 });
+      const fHeadMat = new THREE.MeshStandardMaterial({ color: 0xf0d5c6, roughness: 0.55 });
+      const fLimbMeshes = [];
+      const fetusItems = [];
+
+      function createSingleFetusMesh() {
+        const g = new THREE.Group();
+        const hd = new THREE.Mesh(new THREE.SphereGeometry(0.052, 18, 14), fHeadMat);
+        hd.position.set(0, -0.068, 0.012);
+        const tor = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), fSkin);
+        tor.scale.set(0.92, 1.26, 0.84); tor.position.set(0, 0.008, 0);
+        const br = new THREE.Mesh(new THREE.SphereGeometry(0.046, 14, 10), fSkin);
+        br.position.set(0, 0.072, 0.008);
+        const limbL = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.009, 0.078, 8), fSkin);
+        limbL.position.set(-0.044, 0.025, 0.038); limbL.rotation.set(0.85, 0.2, 0.42);
+        const limbR = limbL.clone(); limbR.position.x = 0.044; limbR.rotation.z = -0.42;
+        const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.008, 0.062, 8), fSkin);
+        armL.position.set(-0.040, -0.028, 0.038); armL.rotation.set(0.65, 0, 0.55);
+        const armR = armL.clone(); armR.position.x = 0.040; armR.rotation.z = -0.55;
+        g.add(hd, tor, br, limbL, limbR, armL, armR);
+        return { g, limbL, limbR };
+      }
+
+      // Anatomical uterine packing layouts for 1–6 babies (normalized offsets inside bump)
+      const FETUS_LAYOUTS = {
+        1: [[ 0.00,  0.00,  0.00, 0.0]],
+        2: [[-0.46,  0.04, -0.05, 0.12], [ 0.46, -0.04,  0.05, 3.02]],
+        3: [[ 0.00,  0.40, -0.08, 0.25], [-0.48, -0.26,  0.06, 2.75], [ 0.48, -0.26,  0.04, -0.18]],
+        4: [[-0.44,  0.34, -0.08, 0.15], [ 0.44,  0.34, -0.06, 3.05], [-0.44, -0.34,  0.08, -0.22], [ 0.44, -0.34,  0.06, 2.85]],
+        5: [[ 0.00,  0.00,  0.14, 0.05], [-0.52,  0.38, -0.10, 0.35], [ 0.52,  0.38, -0.10, 2.95], [-0.48, -0.38, -0.06, -0.30], [ 0.48, -0.38, -0.06, 3.15]],
+        6: [[-0.50,  0.42, -0.10, 0.18], [ 0.50,  0.42, -0.10, 2.95], [ 0.00,  0.06,  0.16, 0.00], [-0.54, -0.28, -0.06, 3.08], [ 0.54, -0.28, -0.06, -0.20], [ 0.00, -0.46,  0.04, 1.55]]
+      };
+
+      function rebuildFetusCluster() {
+        while (fetusGroup.children.length) fetusGroup.remove(fetusGroup.children[0]);
+        fetusItems.length = 0;
+        fLimbMeshes.length = 0;
+        const count = Math.max(1, Math.min(6, state.babies || 1));
+        for (let i = 0; i < count; i++) {
+          const item = createSingleFetusMesh();
+          fetusGroup.add(item.g);
+          fetusItems.push(item);
+          fLimbMeshes.push(item.limbL, item.limbR);
+        }
+      }
+      let fLimb = { rotation: { x: 0.8 } };
+      rebuildFetusCluster();
+      fetusGroup.visible = false;
+
+      // 3D Emerging Baby for Birth Stages (crowning -> head out -> restitution -> shoulders -> full baby out)
+      const birthBabyGroup = new THREE.Group();
+      const bbSkin = new THREE.MeshStandardMaterial({ color: 0xedd0c2, roughness: 0.56 });
+      const bbHair = new THREE.MeshStandardMaterial({ color: 0x3b2a22, roughness: 0.72 });
+      const bbHead = new THREE.Mesh(new THREE.SphereGeometry(0.056, 22, 18), bbSkin);
+      bbHead.position.set(0, 0, 0);
+      const bbHairCap = new THREE.Mesh(new THREE.SphereGeometry(0.058, 18, 14, 0, Math.PI*2, 0, Math.PI*0.56), bbHair);
+      bbHairCap.rotation.x = -0.35; bbHairCap.position.y = 0.004; bbHead.add(bbHairCap);
+      const bbTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.040, 0.145, 16), bbSkin);
+      bbTorso.position.set(0, -0.105, 0);
+      const bbShoulders = new THREE.Mesh(new THREE.SphereGeometry(0.048, 16, 12), bbSkin);
+      bbShoulders.scale.set(1.25, 0.68, 0.85); bbShoulders.position.set(0, -0.058, 0);
+      const bbArmL = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.011, 0.09, 10), bbSkin);
+      bbArmL.position.set(-0.052, -0.10, 0.018); bbArmL.rotation.set(0.3, 0, 0.3);
+      const bbArmR = bbArmL.clone(); bbArmR.position.x = 0.052; bbArmR.rotation.z = -0.3;
+      const bbLegL = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.013, 0.105, 10), bbSkin);
+      bbLegL.position.set(-0.026, -0.215, 0.016); bbLegL.rotation.x = 0.35;
+      const bbLegR = bbLegL.clone(); bbLegR.position.x = 0.026;
+      const bbCord = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.006, 8, 16, Math.PI * 1.15), new THREE.MeshStandardMaterial({ color: 0xc29aa6, roughness: 0.45 }));
+      bbCord.position.set(0, -0.14, 0.042); bbCord.rotation.set(0.7, 0.2, 0.4);
+      birthBabyGroup.add(bbHead, bbTorso, bbShoulders, bbArmL, bbArmR, bbLegL, bbLegR, bbCord);
+      birthBabyGroup.visible = false;
+      spine.add(birthBabyGroup);
+
+      // Gentle soft-tissue crowning ring (shown subtly during crowning/head out)
+      const crownRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.046, 0.009, 10, 24),
+        new THREE.MeshStandardMaterial({ color: 0xd08e7e, roughness: 0.65 })
+      );
+      crownRing.position.set(0, -0.075, 0.015);
+      crownRing.rotation.x = Math.PI * 0.5;
+      crownRing.visible = false;
+      spine.add(crownRing);
+
+      // Sculpted Articulated Gloved Obstetrician Hands (wrist cuff + palm + thumb + 4 curved fingers)
+      const gloveMat = new THREE.MeshStandardMaterial({ color: 0x5ca9ba, roughness: 0.36, metalness: 0.04 });
+      const cuffMat = new THREE.MeshStandardMaterial({ color: 0xe6eef0, roughness: 0.72 });
+      function buildGlovedHand(sideSign) {
+        const hand = new THREE.Group();
+        // Wrist & cuff extending cleanly away from belly
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.032, 0.075, 14), cuffMat);
+        cuff.rotation.x = Math.PI / 2; cuff.position.set(0, -0.048, 0.035);
+        hand.add(cuff);
+        const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.045, 14), gloveMat);
+        wrist.rotation.x = Math.PI / 2; wrist.position.set(0, -0.028, 0.012);
+        hand.add(wrist);
+        // Sculpted palm pad cupping the belly
+        const palm = new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 12), gloveMat);
+        palm.scale.set(1.06, 1.08, 0.34); palm.position.set(0, 0.008, 0);
+        hand.add(palm);
+        // 4 curved tapered fingers gently pressing inward onto the uterine pole
+        const fSpecs = [[-0.024, 0.046, 0.056, 0.09], [-0.008, 0.054, 0.064, 0.03], [0.009, 0.052, 0.061, -0.03], [0.025, 0.044, 0.050, -0.10]];
+        fSpecs.forEach(([fx, fy, flen, spread]) => {
+          const fg = new THREE.Group();
+          fg.position.set(fx, fy - 0.012, 0.002);
+          fg.rotation.set(-0.34, 0, spread);
+          const seg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0082, flen * 0.56, 10), gloveMat);
+          seg1.position.y = flen * 0.28; fg.add(seg1);
+          const seg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.0056, 0.0070, flen * 0.48, 10), gloveMat);
+          seg2.position.set(0, flen * 0.72, -0.006); seg2.rotation.x = -0.32; fg.add(seg2);
+          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0056, 8, 8), gloveMat);
+          tip.position.set(0, flen * 0.94, -0.013); fg.add(tip);
+          hand.add(fg);
+        });
+        // Opposable thumb curving along the side of the pole
+        const thumb = new THREE.Group();
+        thumb.position.set(sideSign * 0.034, 0.004, 0.002);
+        thumb.rotation.set(-0.24, 0, -sideSign * 0.72);
+        const tSeg = new THREE.Mesh(new THREE.CylinderGeometry(0.0068, 0.0092, 0.044, 10), gloveMat);
+        tSeg.position.y = 0.022; thumb.add(tSeg);
+        const tTip = new THREE.Mesh(new THREE.SphereGeometry(0.0068, 8, 8), gloveMat);
+        tTip.position.y = 0.044; thumb.add(tTip);
+        hand.add(thumb);
+        hand.visible = false;
+        return hand;
+      }
+      const ecvHandH = buildGlovedHand(1); spine.add(ecvHandH);
+      const ecvHandB = buildGlovedHand(-1); spine.add(ecvHandB);
+      const fundalHand = buildGlovedHand(1);
+      fundalHand.visible = false;
+      spine.add(fundalHand);
+
+      const probeGroup = new THREE.Group();
+      const prBody = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.1, 12), new THREE.MeshStandardMaterial({ color: 0xe2e7eb, roughness: 0.3 }));
+      prBody.rotation.x = Math.PI/2; prBody.position.z = 0.055;
+      const prTip = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.022, 0.022), new THREE.MeshStandardMaterial({ color: 0x2f3740, roughness: 0.4 }));
+      prTip.position.z = 0.012;
+      probeGroup.add(prBody); probeGroup.add(prTip); probeGroup.visible = false; spine.add(probeGroup);
+
+      // Head, Face & Hair
+      const headGroup = new THREE.Group(); headGroup.position.set(0, 0.48, 0); spine.add(headGroup);
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.11, 16), plainSkinMat); neck.position.y = 0.04; headGroup.add(neck);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.105, 24, 20), plainSkinMat);
+      skull.scale.set(0.88, 1.08, 0.96); skull.position.y = 0.175; skull.castShadow = true; headGroup.add(skull);
+      const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.112, 24, 18, 0, Math.PI*2, 0, Math.PI*0.64), hairMat);
+      hairCap.scale.set(0.92, 1.06, 0.99); hairCap.position.set(0, 0.192, -0.012); hairCap.rotation.x = -0.42; headGroup.add(hairCap);
+      const hairTie = new THREE.Mesh(new THREE.SphereGeometry(0.034, 14, 10), new THREE.MeshStandardMaterial({ color: 0x5c3e33, roughness: 0.7 }));
+      hairTie.position.set(0, 0.162, -0.098); headGroup.add(hairTie);
+      const pony = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.042, 0.22, 16), hairMat);
+      pony.position.set(0, 0.068, -0.118); pony.rotation.x = 0.18; headGroup.add(pony);
+      const eyeM = new THREE.MeshStandardMaterial({ color: 0x2a1d17, roughness: 0.15 });
+      const eL = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), eyeM); eL.position.set(-0.036, 0.19, 0.088); headGroup.add(eL);
+      const eR = eL.clone(); eR.position.x = 0.036; headGroup.add(eR);
+
+      function buildArm(s) {
+        const shoulder = new THREE.Group(); shoulder.position.set(s * 0.215, 0.43, 0);
+        const scap = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), topMat); scap.position.y = -0.015; shoulder.add(scap);
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.26, 14), topMat);
+        upper.position.y = -0.14; upper.castShadow = true; shoulder.add(upper);
+        const elbow = new THREE.Group(); elbow.position.y = -0.27; shoulder.add(elbow);
+        const esph = new THREE.Mesh(new THREE.SphereGeometry(0.039, 14, 12), plainSkinMat); elbow.add(esph);
+        const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.029, 0.25, 14), plainSkinMat);
+        fore.position.y = -0.125; fore.castShadow = true; elbow.add(fore);
+        const palm = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 12), plainSkinMat);
+        palm.position.y = -0.265; palm.scale.set(0.95, 1.18, 0.42); elbow.add(palm);
+        return { shoulder, elbow, palm, side: s };
+      }
+      const leftArm = buildArm(-1), rightArm = buildArm(1);
+      spine.add(leftArm.shoulder); spine.add(rightArm.shoulder);
+
+      // -------- Physics, Kick & Sound --------
+      const sound = new SoundEngine();
+      let walkPhase = 0, breathPhase = 0, kickTimer = 3.0, dopplerTimer = 0, phase = 0;
+      let topLiftAmt = 1, handAmt = 0, reclineAmt = 0;
+
+      function refreshSkin() {
+        const m = createSkinMaps(state.skinTone, state.week, state.babies);
+        albedoTex.image = m.ac; albedoTex.needsUpdate = true;
+        bumpTex.image = m.bc; bumpTex.needsUpdate = true;
+        roughTex.image = m.rc; roughTex.needsUpdate = true;
+        plainSkinMat.color.set(SKIN_TONES[state.skinTone].base);
+      }
+
+      const toastEl = document.getElementById('toast');
+      function toast(msg, ms = 2200) {
+        toastEl.textContent = msg; toastEl.style.opacity = '1';
+        clearTimeout(toastEl._t); toastEl._t = setTimeout(() => { toastEl.style.opacity = '0'; }, ms);
+      }
+
+      function addKickImpulse(nx, ny, strength) {
+        for (let i = 0; i < bCount; i++) {
+          const bx = bBase[i*3], by = bBase[i*3+1], bz = bBase[i*3+2];
+          if (bz <= 0.1) continue;
+          const d = Math.hypot(bx - nx, by - ny);
+          if (d < 0.55) dynVel[i] += strength * Math.exp(-d * d * 14);
+        }
+        if (fLimbMeshes.length) {
+          const picked = fLimbMeshes[Math.floor(Math.random() * fLimbMeshes.length)];
+          picked.rotation.x = 1.35; setTimeout(() => { picked.rotation.x = 0.85; }, 240);
+        }
+        sound.playKick();
+      }
+
+      function triggerKick() {
+        sound.unlock();
+        const rad = state.rollDeg * Math.PI / 180;
+        addKickImpulse(Math.sin(rad) * 0.35 + (Math.random()-0.5)*0.4, Math.cos(rad)*0.25, 0.38);
+        toast('Baby kick — watch the soft-tissue ripple!');
+      }
+
+      const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+      let isDraggingBelly = false;
+
+      function updateBellyPhysics(dt) {
+        breathPhase += dt * 1.45;
+        const bp = BUMP_SHAPES[state.babies] || BUMP_SHAPES[1];
+        const norm = Math.max(0, (state.week - 10) / 30);
+        const curve = Math.pow(norm, 1.2);
+        const breath = Math.sin(breathPhase) * (0.004 + curve * 0.006);
+
+        // Smooth fetal rotation inside belly
+        state.rollDeg += (state.targetRollDeg - state.rollDeg) * Math.min(1, dt * 4.5);
+        const rad = state.rollDeg * Math.PI / 180;
+        const hX = Math.sin(rad) * 0.42, hY = -Math.cos(rad) * 0.42;
+        const bX = -hX * 0.9, bY = -hY * 0.9;
+
+        fetusGroup.visible = state.xray;
+        fetusGroup.rotation.z = 0;
+        // Live descent deeper into pelvis during Labor Stage 2 (birthProg 0 -> 45% visibly pulls fetus downward into birth canal!)
+        const descentDrop = (state.laborActive && !['born','placenta','complete'].includes(state.laborStage))
+          ? Math.min(1, state.birthProg / 45) * 0.15
+          : 0;
+        fetusGroup.position.set(0, 0.14 + bp.yShift - descentDrop, 0.055 + bp.rz * curve * 0.34 - descentDrop * 0.25);
+        // Scale individual fetuses realistically by gestation week & baby count (higher-order multiples are smaller per baby!)
+        const multScale = Math.pow(Math.max(1, state.babies), -0.22);
+        const gestScale = (0.42 + 0.58 * curve) * multScale;
+        const layout = FETUS_LAYOUTS[Math.max(1, Math.min(6, state.babies))] || FETUS_LAYOUTS[1];
+        fetusItems.forEach((item, idx) => {
+          const [ox, oy, oz, rotOff] = layout[idx] || [0, 0, 0, 0];
+          const spreadX = bp.rx * 0.54 * (0.65 + 0.35 * curve);
+          const spreadY = bp.ry * 0.54 * (0.65 + 0.35 * curve);
+          const spreadZ = bp.rz * 0.42 * (0.55 + 0.45 * curve);
+          const wiggle = Math.sin(breathPhase * 0.7 + idx * 1.9) * 0.04;
+          item.g.scale.setScalar(gestScale);
+          item.g.position.set(ox * spreadX, oy * spreadY, oz * spreadZ);
+          item.g.rotation.set(0.08 * wiggle, 0.14 * Math.sin(idx * 2.1), (idx === 0 ? rad : rotOff + rad * 0.2) + wiggle);
+        });
+
+        const rx = bp.rx * (0.72 + 0.28 * curve);
+        const ry = bp.ry * (0.72 + 0.28 * curve);
+        const contractFirm = state.laborActive ? state.waveVal : 0;
+        const postBirthShrink = (state.laborActive && (state.laborStage === 'born' || state.laborStage === 'placenta' || state.laborStage === 'complete')) ? 0.62 : 1.0;
+        const rz = Math.max(0.04, (0.065 + bp.rz * curve + breath) * postBirthShrink - contractFirm * 0.012);
+        const stiffness = (state.prepDone ? 40 : 56) + contractFirm * 65;
+        const damping = (state.prepDone ? 6.4 : 8.2) + contractFirm * 4.5;
+        const pos = bellyGeo.attributes.position;
+
+        for (let i = 0; i < bCount; i++) {
+          const bx = bBase[i*3], by = bBase[i*3+1], bz = bBase[i*3+2];
+          let target = 0;
+          if (bz > 0.15) {
+            // Subtle fetal head & breech mounds gliding beneath skin
+            const dh = Math.hypot(bx - hX, by - hY);
+            const db = Math.hypot(bx - bX, by - bY);
+            target = Math.exp(-dh * dh * 10) * 0.014 + Math.exp(-db * db * 9) * 0.012;
+            // Direct hand/probe press indentation in Exam mode
+            if (isDraggingBelly && state.examActive) {
+              const tx = state.examTool === 'hand' ? state.handU : state.probeU;
+              const ty = state.examTool === 'hand' ? state.handV : state.probeV;
+              const d = Math.hypot(bx - tx, by - ty);
+              target -= Math.exp(-d * d * 18) * (state.examTool === 'hand' ? 0.032 : 0.016);
+            }
+            // Live Fundal Pressure indentation pressing down at the top (fundus) of the belly!
+            if (state.fundalPressure > 2) {
+              const df = Math.hypot(bx - 0, by - 0.68);
+              target -= Math.exp(-df * df * 10) * (state.fundalPressure / 100) * 0.048;
+            }
+          }
+          dynVel[i] += ((target - dynDisp[i]) * stiffness - dynVel[i] * damping) * dt;
+          dynDisp[i] += dynVel[i] * dt;
+          const pear = 1 + Math.max(0, -by) * 0.16 * curve;
+          const d = dynDisp[i];
+          pos.setXYZ(i, bx * (rx + d * 0.4) * pear, by * (ry + d * 0.3) + bp.yShift, bz * (rz + d) * (bz > 0 ? 1 : 0.55));
+        }
+        pos.needsUpdate = true;
+        bellyGeo.computeVertexNormals();
+
+        // Maternity top cover layer
+        topLiftAmt += ((state.topLifted ? 1 : 0) - topLiftAmt) * Math.min(1, dt * 6.5);
+        const tp = topGeo.attributes.position;
+        const liftY = topLiftAmt * (ry * 1.2 + 0.09);
+        for (let i = 0; i < tp.count; i++) {
+          const bx = tBase[i*3], by = tBase[i*3+1], bz = tBase[i*3+2];
+          const pear = 1 + Math.max(0, -by) * 0.16 * curve;
+          tp.setXYZ(i, bx * (rx + 0.015) * pear, by * (ry + 0.015) + bp.yShift + liftY, bz * (rz + 0.016) * (bz > 0 ? 1 : 0.55));
+        }
+        tp.needsUpdate = true;
+        topGeo.computeVertexNormals();
+        topMesh.visible = topLiftAmt < 0.94 && !state.xray;
+
+        // Articulated gloved ECV hands flush against the curved uterine poles!
+        const showEcv = state.examActive && state.prepDone && state.babies <= 2 && state.week >= 35 && !state.ecvDone;
+        ecvHandH.visible = showEcv; ecvHandB.visible = showEcv;
+        if (showEcv) {
+          const placeHand = (hand, ux, uy) => {
+            const uz = Math.sqrt(Math.max(0.18, 1 - ux * ux - uy * uy));
+            const surf = new THREE.Vector3(ux * rx, 0.14 + bp.yShift + uy * ry, 0.055 + uz * rz);
+            const nrm = new THREE.Vector3(ux / Math.max(0.05, rx), uy / Math.max(0.05, ry), uz / Math.max(0.05, rz)).normalize();
+            hand.position.copy(surf).addScaledVector(nrm, 0.012);
+            // Align local +Z along belly normal and rotate wrist gently toward side of bump
+            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), nrm);
+            hand.quaternion.copy(q);
+            hand.rotateZ(Math.atan2(-ux, -uy) * 0.35);
+          };
+          placeHand(ecvHandH, hX * 0.92, hY * 0.92);
+          placeHand(ecvHandB, bX * 0.92, bY * 0.92);
+        }
+        // Gloved Fundal Hand hovers over top (fundus) in Stage 2 and physically presses inward when holding F!
+        const showFundal = state.laborActive && ['pushing','crowning','head_out','shoulders'].includes(state.laborStage);
+        fundalHand.visible = showFundal;
+        if (showFundal) {
+          const pressDepth = (state.fundalPressure / 100) * 0.045;
+          const uyF = 0.66 - (state.fundalPressure / 100) * 0.10;
+          const uzF = Math.sqrt(Math.max(0.18, 1 - uyF * uyF));
+          const surfF = new THREE.Vector3(0, 0.14 + bp.yShift + uyF * ry, 0.055 + uzF * rz - pressDepth);
+          const nrmF = new THREE.Vector3(0, uyF / Math.max(0.05, ry), uzF / Math.max(0.05, rz)).normalize();
+          fundalHand.position.copy(surfF).addScaledVector(nrmF, 0.012);
+          fundalHand.quaternion.copy(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), nrmF));
+          fundalHand.rotateZ(Math.PI); // Fingers point downward toward the pelvis guiding baby down!
+        }
+        probeGroup.visible = state.examActive && state.examTool === 'probe';
+        if (probeGroup.visible) {
+          probeGroup.position.set(state.probeU * rx * 0.7, 0.14 + state.probeV * ry * 0.7, 0.055 + rz * 0.96);
+        }
+      }
+
+
+      // -------- Interactive Labor, Contractions & Birth Engine --------
+      const tocoCanvas = document.getElementById('tocoCanvas'), tx = tocoCanvas.getContext('2d');
+      const STAGE_LABELS = {
+        early:      'Stage 1: Early Labor (0–3 cm)',
+        active:     'Stage 1: Active Labor (4–7 cm)',
+        transition: 'Stage 1: Transition (8–10 cm)',
+        pushing:    'Stage 2: Active Pushing!',
+        crowning:   'Stage 2: Crowning — Head Appearing!',
+        head_out:   'Stage 2: Head Out — External Rotation!',
+        shoulders:  'Stage 2: Delivering Shoulders!',
+        born:       'Baby Born! Skin-to-Skin',
+        placenta:   'Stage 3: Placenta Delivery',
+        complete:   'Birth Complete — Welcome Baby!'
+      };
+
+      function startLabor() {
+        sound.unlock();
+        if (state.week < 36) state.week = 39;
+        state.laborActive = true;
+        state.examActive = true;
+        state.topLifted = true;
+        state.laborStage = 'early';
+        state.dilation = 2.0;
+        state.waterBroken = false;
+        state.wavePhase = 0;
+        state.waveVal = 0;
+        state.waveHist.fill(0);
+        state.stamina = 100;
+        state.birthProg = 0;
+        state.babiesDelivered = 0;
+        state.mcRobertsDone = false;
+        state.suprapubicDone = false;
+        state.dystociaResolved = false;
+        state.bornTime = 0; state.fundalHolding = false; state.fundalPressure = 0;
+        playerRoot.position.set(3.2, 0.0, 1.8);
+        playerRoot.rotation.y = Math.PI * 0.5;
+        document.getElementById('btnLabor').classList.add('active');
+        document.getElementById('laborPanel').classList.add('open'); document.body.classList.add('labor-mode');
+        document.getElementById('btnExam').classList.add('active');
+        document.getElementById('usPanel').classList.add('open');
+        document.getElementById('btnTop').classList.add('active-btn');
+        document.getElementById('btnPlacenta').style.display = 'none';
+        document.getElementById('dystociaBox').classList.remove('open');
+        sound.playChime(520);
+        toast('Labor started! Watch contraction waves & breathe through Stage 1.');
+        refreshSkin(); syncUI(); syncLaborUI();
+      }
+
+      function exitLabor() {
+        state.laborActive = false;
+        state.isPushing = false; state.fundalHolding = false; state.fundalPressure = 0;
+        birthBabyGroup.visible = false;
+        crownRing.visible = false;
+        document.getElementById('btnLabor').classList.remove('active');
+        document.getElementById('laborPanel').classList.remove('open'); document.body.classList.remove('labor-mode');
+        setExam(false);
+        syncUI();
+      }
+
+      function jumpToPushing() {
+        sound.unlock();
+        if (!state.laborActive) startLabor();
+        state.dilation = 10.0;
+        state.waterBroken = true;
+        state.laborStage = 'pushing';
+        state.birthProg = Math.max(state.birthProg, 6);
+        state.wavePhase = Math.PI * 0.35; // Start right as a wave climbs!
+        state.stamina = 100;
+        sound.playChime(660);
+        toast('Fully dilated (10 cm)! Hold or tap SPACE during contraction peaks to push!');
+        syncLaborUI();
+      }
+
+      function performPushImpulse(strength = 1.0) {
+        if (!state.laborActive) return;
+        if (!['pushing', 'crowning', 'head_out', 'shoulders'].includes(state.laborStage)) {
+          toast('Not fully dilated yet (wait for 10 cm or click "Jump to Pushing").');
+          return;
+        }
+        // Check shoulder dystocia gate!
+        if (state.laborStage === 'shoulders' && state.presentation === 'shoulder' && !state.dystociaResolved) {
+          toast('Shoulder stuck! Perform McRoberts + Suprapubic Pressure first!');
+          sound.playVocal('scream');
+          return;
+        }
+
+        const inWave = state.waveVal >= 0.48;
+        const mult = inWave ? 1.0 : 0.25;
+        const cost = inWave ? 2.6 * strength : 5.2 * strength;
+        state.stamina = Math.max(8, state.stamina - cost);
+
+        if (state.stamina < 12) {
+          toast('Low stamina! Release SPACE and press B to breathe & recover.');
+          return;
+        }
+
+        const prevStage = state.laborStage;
+        const delta = (inWave ? 4.8 : 1.0) * strength * (state.laborStage === 'crowning' ? 0.72 : 1.0);
+        state.birthProg = Math.min(100, state.birthProg + delta);
+        addKickImpulse(0, -0.35, inWave ? 0.26 : 0.10);
+
+        if (state.screamCooldown <= 0) {
+          if (state.laborStage === 'crowning' || state.laborStage === 'head_out' || state.birthProg > 88) {
+            sound.playVocal('scream');
+            state.screamCooldown = 0.85;
+          } else if (inWave) {
+            sound.playVocal('peak');
+            state.screamCooldown = 0.62;
+          } else {
+            sound.playVocal('grunt');
+            state.screamCooldown = 0.55;
+          }
+        }
+
+        // Advance Stage 2 milestones!
+        if (state.birthProg >= 45 && prevStage === 'pushing') {
+          state.laborStage = 'crowning';
+          sound.playChime(700);
+          toast('CROWNING! Baby head is visible — steady controlled pushes & breaths!');
+        } else if (state.birthProg >= 68 && prevStage === 'crowning') {
+          state.laborStage = 'head_out';
+          sound.playChime(760);
+          toast('Head is OUT! External rotation (restitution) — next push delivers shoulders.');
+        } else if (state.birthProg >= 82 && prevStage === 'head_out') {
+          state.laborStage = 'shoulders';
+          if (state.presentation === 'shoulder' && !state.dystociaResolved) {
+            document.getElementById('dystociaBox').classList.add('open');
+            toast('Shoulder Dystocia! Do McRoberts + Suprapubic Pressure before pushing!');
+          } else {
+            toast('Shoulders emerging — one last strong push!');
+          }
+        } else if (state.birthProg >= 100) {
+          state.babiesDelivered += 1;
+          state.bornTime = performance.now();
+          sound.playBabyCry();
+          sound.playChime(880);
+          document.getElementById('dystociaBox').classList.remove('open');
+          if (state.babiesDelivered < state.babies) {
+            state.laborStage = 'pushing';
+            state.birthProg = 8;
+            toast(`Baby ${state.babiesDelivered} of ${state.babies} born! Ready for Baby ${state.babiesDelivered + 1}.`);
+          } else {
+            state.laborStage = 'born';
+            document.getElementById('btnPlacenta').style.display = 'inline-block';
+            toast(`BABY IS BORN! Welcome Baby${state.babies > 1 ? 's' : ''} — hold skin-to-skin or deliver placenta.`);
+          }
+        }
+        syncLaborUI();
+      }
+
+      function syncLaborUI() {
+        if (!state.laborActive) return;
+        const st = state.laborStage;
+        const bpTitle = STAGE_LABELS[st] || st;
+        document.getElementById('laborStageTitle').textContent =
+          state.babies > 1 && ['pushing','crowning','head_out','shoulders'].includes(st)
+            ? `${bpTitle} (Baby ${state.babiesDelivered + 1}/${state.babies})`
+            : bpTitle;
+        document.getElementById('lDilation').textContent = `${state.dilation.toFixed(1)} cm`;
+        document.getElementById('lWave').textContent = `${Math.round(state.waveVal * 100)}%`;
+        const station = st === 'early' ? '-3' : (st === 'active' ? '-1' : (st === 'transition' ? '0' : (state.birthProg < 25 ? '+1' : (state.birthProg < 45 ? '+2' : (state.birthProg < 68 ? 'Crowning' : (state.birthProg < 82 ? 'Head Out' : (state.birthProg < 100 ? 'Shoulders' : 'Born!')))))));
+        document.getElementById('lStation').textContent = station;
+        document.getElementById('lStamina').textContent = `${Math.round(state.stamina)}%`;
+        document.getElementById('lBirthBar').style.width = `${Math.round(state.birthProg)}%`;
+
+        const pushBtn = document.getElementById('btnPush');
+        const canPush = ['pushing', 'crowning', 'head_out', 'shoulders'].includes(st);
+        pushBtn.disabled = !canPush;
+        const fundBtn = document.getElementById('btnFundal');
+        if (fundBtn) fundBtn.disabled = !canPush;
+        const fBar = document.getElementById('lFundalBar');
+        const fLbl = document.getElementById('lFundalLbl');
+        if (fBar && fLbl) {
+          const fp = Math.round(state.fundalPressure);
+          fBar.style.width = `${fp}%`;
+          fBar.style.background = fp > 80 ? '#e05850' : (fp >= 25 ? '#7bd1a2' : '#f0b88f');
+          fLbl.textContent = `${fp}%`;
+        }
+        const cue = document.getElementById('laborCue');
+        if (st === 'early') {
+          cue.className = 'labor-cue';
+          cue.textContent = 'Early Labor: Press B to breathe smoothly as contractions build.';
+        } else if (st === 'active') {
+          cue.className = 'labor-cue';
+          cue.textContent = state.waterBroken ? 'Active Labor: Water broke! Keep breathing through waves (B).' : 'Active Labor: Contractions strengthening — water may break soon.';
+        } else if (st === 'transition') {
+          cue.className = 'labor-cue push';
+          cue.textContent = 'Transition (8–10 cm): Intense waves! Almost time to push.';
+        } else if (st === 'crowning') {
+          cue.className = 'labor-cue push';
+          cue.textContent = state.waveVal >= 0.48 ? 'CROWNING! Short gentle SPACE pushes — protect skin!' : 'Pant gently (B) while waiting for the next wave.';
+        } else if (st === 'shoulders' && state.presentation === 'shoulder' && !state.dystociaResolved) {
+          cue.className = 'labor-cue push';
+          cue.textContent = 'SHOULDER DYSTOCIA: Click McRoberts, then Suprapubic Pressure!';
+        } else if (canPush) {
+          cue.className = state.waveVal >= 0.48 ? 'labor-cue push' : 'labor-cue';
+          cue.textContent = state.waveVal >= 0.48 ? 'CONTRACTION PEAK — HOLD OR TAP SPACE TO PUSH!' : 'Resting between waves — press B to recover stamina.';
+        } else if (st === 'born') {
+          cue.className = 'labor-cue good';
+          cue.textContent = 'Your baby is out and crying softly! Click "Deliver Placenta" for Stage 3.';
+        } else {
+          cue.className = 'labor-cue good';
+          cue.textContent = 'All 3 stages of labor complete — golden hour skin-to-skin!';
+        }
+        document.getElementById('laborSub').textContent = state.waterBroken ? 'Membranes ruptured • Live CTG & Heartbeat active' : 'Membranes intact • Contractions building';
+      }
+
+      function updateLaborAndBirth(dt) {
+        if (!state.laborActive) {
+          birthBabyGroup.visible = false;
+          crownRing.visible = false;
+          return;
+        }
+        state.screamCooldown = Math.max(0, state.screamCooldown - dt);
+        state.pushCooldown = Math.max(0, state.pushCooldown - dt);
+        state.tocoHumTimer = Math.max(0, state.tocoHumTimer - dt);
+
+        // Heartbeat audio synced to live FHR
+        const hbInterval = 60 / Math.max(85, state.fhr);
+        state.hbTimer += dt;
+        if (state.hbTimer >= hbInterval) {
+          state.hbTimer = 0;
+          if (!state.examActive || state.examTool !== 'probe') {
+            sound.playHeartbeat(0.55 + state.waveVal * 0.65);
+          }
+        }
+
+        // Contraction wave speed & strength by stage
+        const stageSpeed = { early: 0.48, active: 0.66, transition: 0.88, pushing: 0.72, crowning: 0.78, head_out: 0.78, shoulders: 0.80, born: 0.28, placenta: 0.42, complete: 0 }[state.laborStage] || 0;
+        const stageAmp   = { early: 0.52, active: 0.78, transition: 0.96, pushing: 1.0,  crowning: 1.0,  head_out: 1.0,  shoulders: 1.0,  born: 0.25, placenta: 0.38, complete: 0 }[state.laborStage] || 0;
+        if (stageSpeed > 0) {
+          state.wavePhase += dt * stageSpeed;
+          const raw = Math.pow(Math.max(0, Math.sin(state.wavePhase)), 1.6);
+          state.waveVal = raw * stageAmp;
+        } else {
+          state.waveVal = 0;
+        }
+        state.waveHist.push(state.waveVal);
+        if (state.waveHist.length > 110) state.waveHist.shift();
+
+        // Low rumble + occasional vocalization at intense peaks in Stage 1
+        if (state.waveVal > 0.72 && state.tocoHumTimer <= 0) {
+          sound.playContractionHum(state.waveVal);
+          state.tocoHumTimer = 0.55;
+          if (state.laborStage === 'transition' && state.screamCooldown <= 0) {
+            sound.playVocal('peak');
+            state.screamCooldown = 2.6;
+          }
+        }
+
+        // Automatic Stage 1 dilation progression (accelerated smoothly for gameplay)
+        if (state.laborStage === 'early' || state.laborStage === 'active' || state.laborStage === 'transition') {
+          state.dilation = Math.min(10, state.dilation + dt * (0.28 + state.waveVal * 0.42));
+          if (state.dilation >= 4.0 && state.laborStage === 'early') {
+            state.laborStage = 'active'; sound.playChime(580); toast('Stage 1: Active Labor (4 cm)!');
+          }
+          if (state.dilation >= 5.2 && !state.waterBroken) {
+            state.waterBroken = true; sound.playWaterBreak();
+            toast('Water broke! Contractions are getting stronger.');
+          }
+          if (state.dilation >= 8.0 && state.laborStage === 'active') {
+            state.laborStage = 'transition'; sound.playChime(640); toast('Transition (8 cm) — intense waves, almost 10 cm!');
+          }
+          if (state.dilation >= 10.0) {
+            state.laborStage = 'pushing'; state.birthProg = 5; sound.playChime(740);
+            toast('10 cm — FULLY DILATED! Hold or tap SPACE during waves to push!');
+          }
+        }
+
+        // Holding SPACE / Push button triggers steady timed pushing
+        if (state.isPushing && state.pushCooldown <= 0) {
+          performPushImpulse(0.95);
+          state.pushCooldown = 0.28;
+        }
+        // Live Fundal Pressure controller (steady green zone 30–70% smoothly guides baby deeper into pelvis & out!)
+        const canFundal = ['pushing', 'crowning', 'head_out', 'shoulders'].includes(state.laborStage);
+        if (state.fundalHolding && canFundal) {
+          if (state.laborStage === 'shoulders' && state.presentation === 'shoulder' && !state.dystociaResolved) {
+            state.fundalPressure = Math.max(0, state.fundalPressure - dt * 40);
+            if (state.screamCooldown <= 0) {
+              toast('CONTRAINDICATED in Shoulder Dystocia! Use McRoberts + Suprapubic Pressure!');
+              sound.playVocal('scream'); state.screamCooldown = 1.6;
+            }
+          } else {
+            state.fundalPressure = Math.min(100, state.fundalPressure + dt * 44);
+            const inSafeZone = state.fundalPressure >= 25 && state.fundalPressure <= 80;
+            const waveBoost = state.waveVal >= 0.45 ? 1.4 : 0.7;
+            if (inSafeZone) {
+              const prevSt = state.laborStage;
+              state.birthProg = Math.min(100, state.birthProg + dt * 9.5 * waveBoost);
+              if (state.birthProg >= 45 && prevSt === 'pushing') {
+                state.laborStage = 'crowning'; sound.playChime(700);
+                toast('CROWNING! Baby descended deeper and head is emerging between the legs!');
+              } else if (state.birthProg >= 68 && prevSt === 'crowning') {
+                state.laborStage = 'head_out'; sound.playChime(760);
+                toast('Head is OUT! External rotation (restitution) — continue gently for shoulders.');
+              } else if (state.birthProg >= 82 && prevSt === 'head_out') {
+                state.laborStage = 'shoulders';
+                if (state.presentation === 'shoulder' && !state.dystociaResolved) {
+                  document.getElementById('dystociaBox').classList.add('open');
+                  toast('Shoulder Dystocia! Release fundal pressure — use McRoberts + Suprapubic!');
+                } else {
+                  toast('Shoulders emerging — almost born!');
+                }
+              } else if (state.birthProg >= 100) {
+                state.babiesDelivered += 1; state.bornTime = performance.now();
+                state.fundalHolding = false; state.fundalPressure = 0;
+                sound.playBabyCry(); sound.playChime(880);
+                document.getElementById('dystociaBox').classList.remove('open');
+                if (state.babiesDelivered < state.babies) {
+                  state.laborStage = 'pushing'; state.birthProg = 8;
+                  toast(`Baby ${state.babiesDelivered} of ${state.babies} born! Ready for Baby ${state.babiesDelivered + 1}.`);
+                } else {
+                  state.laborStage = 'born';
+                  document.getElementById('btnPlacenta').style.display = 'inline-block';
+                  toast(`BABY IS BORN! Skin-to-skin holding & Stage 3 ready.`);
+                }
+              }
+            } else if (state.fundalPressure > 82) {
+              // Too much pressure — warn & dip FHR briefly!
+              state.fhr = Math.max(96, state.fhr - dt * 16);
+              if (state.screamCooldown <= 0) {
+                toast('Pressure too hard (>80%) — release F slightly to keep FHR safe!');
+                sound.playVocal('peak'); state.screamCooldown = 1.1;
+              }
+            }
+          }
+        } else {
+          state.fundalPressure = Math.max(0, state.fundalPressure - dt * 24);
+        }
+
+        // Recover stamina when resting between pushes
+        if (!state.isPushing) {
+          state.stamina = Math.min(100, state.stamina + dt * (state.waveVal < 0.4 ? 14 : 6));
+        }
+
+        // Modulate FHR naturally during contractions
+        const fhrTarget = state.waveVal > 0.7 ? 156 : (state.isPushing ? 162 : 140);
+        state.fhr += (fhrTarget - state.fhr) * Math.min(1, dt * 1.4);
+
+        // Animate 3D Emerging Baby & Crowning Ring!
+        const p = state.birthProg / 100;
+        if (state.laborStage === 'born' || state.laborStage === 'placenta' || state.laborStage === 'complete') {
+          crownRing.visible = false;
+          birthBabyGroup.visible = true;
+          // Newborn resting warmly on mom's chest/belly (skin-to-skin!)
+          const breatheB = Math.sin(performance.now() * 0.004) * 0.005;
+          birthBabyGroup.position.set(0, 0.24 + breatheB, 0.22);
+          birthBabyGroup.rotation.set(-0.35, 0.12, -0.25);
+        } else if (p >= 0.42) {
+          // Head leads outward along -Y between her flexed knees; torso trails inside pelvis along +Y!
+          birthBabyGroup.visible = true;
+          crownRing.visible = p < 0.86;
+          const emerge = Math.max(0, Math.min(1, (p - 0.42) / 0.58));
+          birthBabyGroup.position.set(0, -0.05 - emerge * 0.28, 0.02 + emerge * 0.04);
+          // External rotation (restitution) once head clears so shoulders align cleanly
+          const rotY = p > 0.68 ? Math.min(Math.PI * 0.5, (p - 0.68) * Math.PI * 3.2) : 0;
+          birthBabyGroup.rotation.set(0, rotY, Math.PI);
+          crownRing.position.set(0, -0.075, 0.015);
+          crownRing.scale.setScalar(0.88 + Math.min(0.75, emerge * 1.1));
+        } else {
+          birthBabyGroup.visible = false;
+          crownRing.visible = false;
+        }
+
+        // Draw live Tocodynamometer / Contraction Strip
+        const TW = tocoCanvas.width, TH = tocoCanvas.height;
+        tx.fillStyle = '#0c0909'; tx.fillRect(0, 0, TW, TH);
+        tx.strokeStyle = 'rgba(255,207,186,0.12)'; tx.lineWidth = 1;
+        tx.beginPath(); tx.moveTo(0, TH * 0.5); tx.lineTo(TW, TH * 0.5); tx.stroke();
+        // Peak push threshold line
+        tx.strokeStyle = 'rgba(255,130,115,0.45)'; tx.setLineDash([5, 4]);
+        tx.beginPath(); tx.moveTo(0, TH * (1 - 0.48)); tx.lineTo(TW, TH * (1 - 0.48)); tx.stroke();
+        tx.setLineDash([]);
+        tx.fillStyle = 'rgba(255,165,150,0.7)'; tx.font = '9px Inter, sans-serif'; tx.fillText('PUSH ZONE', 6, TH * (1 - 0.48) - 4);
+        // Contraction wave curve
+        tx.strokeStyle = state.waveVal >= 0.48 ? '#ff8b78' : '#f0b88f'; tx.lineWidth = 2.2;
+        tx.beginPath();
+        state.waveHist.forEach((v, i) => {
+          const x = (i / (state.waveHist.length - 1)) * TW;
+          const y = TH - 4 - v * (TH - 10);
+          if (i === 0) tx.moveTo(x, y); else tx.lineTo(x, y);
+        });
+        tx.stroke();
+        syncLaborUI();
+      }
+
+      // Live B-Mode Sonogram & Doppler
+      const usCanvas = document.getElementById('usCanvas'), ux = usCanvas.getContext('2d');
+      const fhrCanvas = document.getElementById('fhrCanvas'), fx = fhrCanvas.getContext('2d');
+      function drawUS(dt) {
+        if (!state.examActive) return;
+        phase += dt;
+        const rad = state.rollDeg * Math.PI / 180;
+        const sig = Math.max(0.15, 1 - Math.hypot(state.probeU, state.probeV) * 1.15);
+        dopplerTimer += dt;
+        if (dopplerTimer >= 60 / Math.max(85, state.fhr)) {
+          dopplerTimer = 0;
+          if (state.examTool === 'probe') sound.playDoppler(sig);
+          const target = state.tone > 70 ? 102 : 142 + Math.sin(phase * 0.65) * 6 + (Math.random() - 0.5) * 4;
+          state.fhr += (target - state.fhr) * 0.25;
+          state.fhrHist.push(state.fhr); if (state.fhrHist.length > 90) state.fhrHist.shift();
+          document.getElementById('usFhr').textContent = `${Math.round(state.fhr)} bpm`;
+          document.getElementById('lblFhr').textContent = `${Math.round(state.fhr)} bpm`;
+          document.getElementById('hudFhrBadge').textContent = `${Math.round(state.fhr)} bpm`;
+          document.getElementById('barFhr').style.width = `${Math.max(10, Math.min(100, state.fhr - 80))}%`;
+        }
+        const W = usCanvas.width, H = usCanvas.height;
+        ux.fillStyle = '#04070a'; ux.fillRect(0,0,W,H);
+        ux.save(); ux.beginPath(); ux.moveTo(W/2, 6); ux.arc(W/2, 6, H*0.94, Math.PI*0.26, Math.PI*0.74); ux.closePath(); ux.clip();
+        const bg = ux.createRadialGradient(W/2, 16, 8, W/2, H*0.65, H*0.95);
+        bg.addColorStop(0, '#2c353b'); bg.addColorStop(1, '#040608'); ux.fillStyle = bg; ux.fillRect(0,0,W,H);
+        const pulse = Math.sin(phase * (state.fhr/60) * Math.PI * 2) * 3;
+        const ox = (Math.sin(rad)*0.28 - state.probeU) * 140, oy = (-Math.cos(rad)*0.26 - state.probeV) * 80;
+        const bCountUS = Math.max(1, Math.min(6, state.babies));
+        const usLayout = FETUS_LAYOUTS[bCountUS] || FETUS_LAYOUTS[1];
+        const scUS = Math.pow(bCountUS, -0.22);
+        usLayout.forEach(([lx, ly], idx) => {
+          const cxU = W/2 + (idx === 0 ? ox : lx * 88) - state.probeU * 70;
+          const cyU = 92 + (idx === 0 ? oy : -ly * 54) - state.probeV * 45;
+          ux.strokeStyle = 'rgba(240,248,252,0.88)'; ux.lineWidth = idx === 0 ? 4.0 : 3.0;
+          ux.fillStyle = 'rgba(88,102,112,0.62)';
+          ux.beginPath(); ux.ellipse(cxU, cyU, 24 * scUS, 19 * scUS, rad*0.4 + idx*0.4, 0, Math.PI*2); ux.fill(); ux.stroke();
+          ux.fillStyle = 'rgba(130,145,156,0.52)';
+          ux.beginPath(); ux.ellipse(cxU + 16*scUS, cyU + 14*scUS, 18 * scUS, 12 * scUS, rad*0.3, 0, Math.PI*2); ux.fill();
+        });
+        ux.fillStyle = 'rgba(180,235,245,0.85)'; ux.font = 'bold 10px Inter, sans-serif';
+        ux.fillText(`${bCountUS} ${bCountUS === 1 ? 'FETUS' : 'FETUSES'} • WK ${state.week}`, 10, 16);
+        if (document.getElementById('btnDoppler').classList.contains('on')) {
+          const da = Math.max(0.2, (pulse+3)/6)*0.72*sig;
+          ux.fillStyle = pulse>=0 ? `rgba(255,64,56,${da})` : `rgba(48,155,255,${da})`;
+          ux.beginPath(); ux.ellipse(W/2 - state.probeU*90, 90 - state.probeV*60, 11, 8, 0, 0, Math.PI*2); ux.fill();
+        }
+        if (document.getElementById('btnBio').classList.contains('on')) {
+          ux.strokeStyle = '#6cf0c2'; ux.lineWidth = 1.3; ux.setLineDash([4,3]);
+          ux.beginPath(); ux.moveTo(W/2+ox-24, 92+oy); ux.lineTo(W/2+ox+24, 92+oy); ux.stroke();
+          ux.setLineDash([]); ux.fillStyle = '#6cf0c2'; ux.font = '10px Inter, sans-serif';
+          ux.fillText(`BPD ${(42+(state.week-18)*2.3).toFixed(1)} mm`, W/2+ox-24, 92+oy-25);
+        }
+        ux.restore();
+
+        const FW = fhrCanvas.width, FH = fhrCanvas.height;
+        fx.fillStyle = '#060c10'; fx.fillRect(0,0,FW,FH);
+        fx.strokeStyle = state.fhr < 110 ? '#ff645b' : '#58f0b8'; fx.lineWidth = 1.8;
+        fx.beginPath();
+        state.fhrHist.forEach((v,i) => {
+          const x = (i/(state.fhrHist.length-1))*FW, y = FH - Math.max(0.05, Math.min(0.95, (v-90)/85))*FH;
+          if (i===0) fx.moveTo(x,y); else fx.lineTo(x,y);
+        });
+        fx.stroke();
+      }
+
+      function syncUI() {
+        const bp = BUMP_SHAPES[state.babies] || BUMP_SHAPES[1];
+        const pName = { breech:'Breech', transverse:'Transverse', shoulder:'Shoulder', cephalic:'Cephalic' }[state.presentation];
+        document.getElementById('hudTitle').textContent = `Week ${state.week} • ${state.babies} ${state.babies===1?'Baby':'Babies'} • ${pName}`;
+        document.getElementById('hudAngle').textContent = `${Math.round(state.rollDeg)}°`;
+        document.getElementById('usLie').textContent = pName;
+        document.getElementById('weekVal').textContent = `Week ${state.week}`;
+        document.getElementById('weekSlider').value = state.week;
+        document.getElementById('shapeLabel').textContent = bp.name;
+        document.getElementById('shoulderAlert').style.display = state.presentation === 'shoulder' ? 'block' : 'none';
+
+        const eb = document.getElementById('eligBox'), bw = document.getElementById('ecvButtons');
+        if (state.babies >= 3) {
+          eb.className = 'alert danger'; eb.innerHTML = `<strong>ECV Contraindicated (${state.babies} babies):</strong> Select 1 or 2 babies to practice ECV.`;
+          bw.style.opacity = '0.45'; bw.style.pointerEvents = 'none';
+        } else if (state.week < 35) {
+          eb.className = 'alert'; eb.innerHTML = `<strong>Too Early (Wk ${state.week}):</strong> Slide Week ≥ 35 for ECV.`;
+          bw.style.opacity = '0.45'; bw.style.pointerEvents = 'none';
+        } else if (state.ecvDone || state.presentation === 'cephalic') {
+          eb.className = 'alert good'; eb.innerHTML = `<strong>Cephalic (0°):</strong> Head-down verified.`;
+          bw.style.opacity = '0.6'; bw.style.pointerEvents = 'auto';
+        } else {
+          eb.className = 'alert good'; eb.innerHTML = `<strong>Eligible for ECV:</strong> Follow steps 1–3.`;
+          bw.style.opacity = '1'; bw.style.pointerEvents = 'auto';
+        }
+        document.getElementById('lblDeg').textContent = `${Math.round(state.targetRollDeg)}°`;
+        document.getElementById('barProg').style.width = `${Math.max(0, Math.min(100, (1 - state.targetRollDeg/180)*100))}%`;
+        document.getElementById('lblTone').textContent = `${Math.round(state.tone)}%`;
+        document.getElementById('barTone').style.width = `${Math.round(state.tone)}%`;
+        document.getElementById('stepList').innerHTML = [
+          [state.prepDone,'1. Consent, NST & tocolytic prep'],
+          [state.elevated,'2. Elevate breech pole gently'],
+          [state.ecvDone,'3. Rotate smoothly to Cephalic (0°)']
+        ].map(([d,t]) => `<div class="step-item ${d?'done':''}">${d?'✓':'○'} ${t}</div>`).join('');
+      }
+
+      // Skin swatches & controls
+      const swWrap = document.getElementById('skinSwatches');
+      Object.keys(SKIN_TONES).forEach(k => {
+        const b = document.createElement('button'); b.type = 'button';
+        b.className = 'swatch' + (state.skinTone === k ? ' sel' : '');
+        b.style.background = SKIN_TONES[k].base;
+        b.addEventListener('click', () => { state.skinTone = k; swWrap.querySelectorAll('.swatch').forEach(x=>x.classList.remove('sel')); b.classList.add('sel'); refreshSkin(); });
+        swWrap.appendChild(b);
+      });
+
+      const setExam = (on) => {
+        state.examActive = on;
+        document.getElementById('btnExam').classList.toggle('active', on);
+        document.getElementById('usPanel').classList.toggle('open', on);
+        if (on) {
+          state.topLifted = true; document.getElementById('btnTop').classList.add('active-btn');
+          playerRoot.position.set(3.2, 0.0, 1.8); playerRoot.rotation.y = Math.PI * 0.5;
+          toast('Reclined on Exam Bed — drag belly in Hand or Probe mode!');
+        } else {
+          playerRoot.position.set(0, 0, 0.4); playerRoot.rotation.y = 0;
+        }
+        syncUI();
+      };
+
+
+      // -------- Draggable Ultrasound Monitor (#usPanel) --------
+      (function initDraggableUS() {
+        const panel = document.getElementById('usPanel');
+        const head = panel.querySelector('.us-head');
+        if (!panel || !head) return;
+        let dragging = false, ox = 0, oy = 0;
+        head.addEventListener('pointerdown', e => {
+          if (e.target && e.target.tagName === 'BUTTON') return;
+          dragging = true;
+          const r = panel.getBoundingClientRect();
+          ox = e.clientX - r.left;
+          oy = e.clientY - r.top;
+          panel.style.right = 'auto';
+          panel.style.bottom = 'auto';
+          panel.style.left = r.left + 'px';
+          panel.style.top = r.top + 'px';
+          e.stopPropagation();
+        });
+        window.addEventListener('pointermove', e => {
+          if (!dragging) return;
+          const nx = Math.max(8, Math.min(window.innerWidth - panel.offsetWidth - 8, e.clientX - ox));
+          const ny = Math.max(8, Math.min(window.innerHeight - panel.offsetHeight - 8, e.clientY - oy));
+          panel.style.left = nx + 'px';
+          panel.style.top = ny + 'px';
+        });
+        window.addEventListener('pointerup', () => { dragging = false; });
+      })();
+
+      function setExamCamMode(mode) {
+        state.examCamMode = mode;
+        const labels = { side: 'View: Side', top: 'View: Top ECV', birth: 'View: Birth Front' };
+        document.getElementById('btnExamCam').textContent = labels[mode] || 'View: Side';
+        if (!state.examActive) setExam(true);
+        toast(mode === 'top' ? 'Overhead ECV Top View active' : (mode === 'birth' ? 'Front Birth Camera (facing flexed legs)' : 'Side Exam View active'));
+      }
+      function cycleExamCam() {
+        const order = ['side', 'top', 'birth'];
+        const next = order[(order.indexOf(state.examCamMode) + 1) % order.length];
+        setExamCamMode(next);
+      }
+
+      document.getElementById('btnCam').addEventListener('click', () => { state.camMode = state.camMode==='3p'?'1p':'3p'; document.getElementById('btnCam').textContent = 'Cam: '+state.camMode.toUpperCase(); });
+      document.getElementById('btnExam').addEventListener('click', () => setExam(!state.examActive));
+      document.getElementById('btnCloseExam').addEventListener('click', () => setExam(false));
+      document.getElementById('btnXray').addEventListener('click', e => {
+        state.xray = !state.xray; e.target.classList.toggle('active', state.xray);
+        bellySkinMat.opacity = state.xray ? 0.36 : 1.0;
+        if (state.xray) state.topLifted = true;
+        toast(state.xray ? 'X-Ray ON — watch the baby inside rotate!' : 'Opaque skin view');
+      });
+      document.getElementById('btnPanel').addEventListener('click', e => { document.getElementById('ecvPanel').classList.toggle('open'); e.target.classList.toggle('active'); });
+      document.getElementById('btnToolHand').addEventListener('click', e => { state.examTool='hand'; e.target.classList.add('on'); document.getElementById('btnToolProbe').classList.remove('on'); });
+      document.getElementById('btnToolProbe').addEventListener('click', e => { state.examTool='probe'; e.target.classList.add('on'); document.getElementById('btnToolHand').classList.remove('on'); });
+      document.getElementById('btnDoppler').addEventListener('click', e => e.target.classList.toggle('on'));
+      document.getElementById('btnBio').addEventListener('click', e => e.target.classList.toggle('on'));
+      document.getElementById('weekSlider').addEventListener('input', e => { state.week = parseInt(e.target.value, 10); refreshSkin(); syncUI(); });
+      document.getElementById('selBabies').addEventListener('change', e => { state.babies = parseInt(e.target.value, 10); rebuildFetusCluster(); refreshSkin(); syncUI(); });
+      document.getElementById('selTop').addEventListener('change', e => { state.topColor = e.target.value; fabricTex.image = createFabricTexture(state.topColor); fabricTex.needsUpdate = true; });
+      document.getElementById('selPres').addEventListener('change', e => { state.presentation = e.target.value; state.ecvDone = false; state.elevated = false; state.targetRollDeg = state.presentation==='cephalic'?0:(state.presentation==='breech'?180:90); syncUI(); });
+      document.getElementById('btnHand').addEventListener('click', e => { sound.unlock(); state.handOnBelly = !state.handOnBelly; e.target.classList.toggle('active-btn', state.handOnBelly); });
+      document.getElementById('btnTop').addEventListener('click', e => { sound.unlock(); state.topLifted = !state.topLifted; e.target.classList.toggle('active-btn', state.topLifted); });
+      document.getElementById('btnKick').addEventListener('click', triggerKick);
+      document.getElementById('btnLabor').addEventListener('click', () => { if (state.laborActive) exitLabor(); else startLabor(); });
+      document.getElementById('btnExitLabor').addEventListener('click', exitLabor);
+      document.getElementById('btnSkipPush').addEventListener('click', jumpToPushing);
+      document.getElementById('btnResetLabor').addEventListener('click', startLabor);
+      function toggleHideUI() {
+        const hidden = document.body.classList.toggle('ui-hidden');
+        document.getElementById('btnHideUI').textContent = hidden ? 'Show UI (H)' : 'Hide UI (H)';
+        const eo = document.getElementById('btnEcvOverlay');
+        if (eo) eo.textContent = hidden ? 'Overlay: OFF' : 'Overlay: ON';
+      }
+      document.getElementById('btnHideUI').addEventListener('click', toggleHideUI);
+      document.getElementById('btnEcvOverlay').addEventListener('click', toggleHideUI);
+      document.getElementById('btnExamCam').addEventListener('click', cycleExamCam);
+      document.getElementById('btnTopEcvCam').addEventListener('click', () => setExamCamMode('top'));
+      document.getElementById('btnTopLaborCam').addEventListener('click', () => setExamCamMode('top'));
+      document.getElementById('btnBirthFrontCam').addEventListener('click', () => setExamCamMode('birth'));
+      document.getElementById('btnMute').addEventListener('click', e => {
+        sound.muted = !sound.muted;
+        e.target.textContent = sound.muted ? 'Sound: OFF' : 'Sound: ON';
+      });
+      document.getElementById('btnBreathe').addEventListener('click', () => {
+        sound.unlock(); sound.playBreath();
+        state.stamina = Math.min(100, state.stamina + 18);
+        toast('Deep slow breath — stamina recovering'); syncLaborUI();
+      });
+      const pushBtnEl = document.getElementById('btnPush');
+      pushBtnEl.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); state.isPushing = true; pushBtnEl.classList.add('pressing'); performPushImpulse(1.0); });
+      const fundBtnEl = document.getElementById('btnFundal');
+      fundBtnEl.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); state.fundalHolding = true; });
+      window.addEventListener('pointerup', () => { state.isPushing = false; state.fundalHolding = false; pushBtnEl.classList.remove('pressing'); });
+      document.getElementById('btnMcRoberts').addEventListener('click', () => {
+        state.mcRobertsDone = true; sound.playChime(620);
+        toast('McRoberts done! Legs flexed tightly — now click Suprapubic Pressure.');
+      });
+      document.getElementById('btnSuprapubic').addEventListener('click', () => {
+        if (!state.mcRobertsDone) { toast('Perform McRoberts maneuver first!'); return; }
+        state.suprapubicDone = true; state.dystociaResolved = true; sound.playChime(780);
+        document.getElementById('dystociaBox').classList.remove('open');
+        toast('Shoulders freed! Press SPACE to finish delivery!'); syncLaborUI();
+      });
+      document.getElementById('btnPlacenta').addEventListener('click', () => {
+        sound.unlock(); state.laborStage = 'complete';
+        document.getElementById('btnPlacenta').style.display = 'none';
+        sound.playChime(920);
+        toast('Stage 3 Complete — Placenta delivered! Enjoy golden hour with baby.');
+        syncLaborUI();
+      });
+      document.getElementById('bPrep').addEventListener('click', () => { sound.unlock(); state.prepDone = true; state.tone = 16; sound.playChime(580); if (!state.examActive) setExam(true); syncUI(); });
+      document.getElementById('bElevate').addEventListener('click', () => { if (!state.prepDone) return; state.elevated = true; state.tone = Math.min(92, state.tone+12); addKickImpulse(-0.2, 0.25, 0.25); syncUI(); });
+      document.getElementById('bRoll').addEventListener('click', () => {
+        if (!state.elevated || state.tone > 76) { toast('Pause to lower tension first.'); return; }
+        state.targetRollDeg = Math.max(0, state.targetRollDeg - 30); state.tone = Math.min(95, state.tone + 16);
+        addKickImpulse(Math.sin(state.targetRollDeg*Math.PI/180)*0.3, -Math.cos(state.targetRollDeg*Math.PI/180)*0.25, 0.2);
+        if (state.targetRollDeg <= 0) { state.ecvDone = true; state.presentation = 'cephalic'; document.getElementById('selPres').value='cephalic'; toast('ECV Complete — Cephalic (0°)!'); }
+        syncUI();
+      });
+      document.getElementById('bPause').addEventListener('click', () => { state.tone = Math.max(16, state.tone - 26); state.fhr = Math.min(144, state.fhr + 18); syncUI(); });
+      document.getElementById('bResetEcv').addEventListener('click', () => { state.prepDone = false; state.elevated = false; state.ecvDone = false; state.autoRolling = false; state.tone = 20; state.fhr = 142; state.presentation = 'breech'; state.targetRollDeg = 180; state.rollDeg = 180; document.getElementById('selPres').value='breech'; syncUI(); });
+      document.getElementById('btnAutoRoll').addEventListener('click', () => {
+        sound.unlock();
+        if (state.babies >= 3 || state.week < 35) { toast('Select 1–2 babies and Week ≥ 35.'); return; }
+        state.prepDone = true; state.elevated = true; state.ecvDone = false;
+        state.xray = true; bellySkinMat.opacity = 0.36; document.getElementById('btnXray').classList.add('active');
+        if (!state.examActive) setExam(true);
+        state.targetRollDeg = 180; state.rollDeg = 180; state.autoRolling = true;
+        toast('Demo ECV Roll started in X-Ray view!'); syncUI();
+      });
+
+      const keys = {}; let yaw = 0.35, pitch = 0.16, orbitDrag = false, lx = 0, ly = 0;
+      window.addEventListener('keydown', e => {
+        if (e.target && ['INPUT','SELECT'].includes(e.target.tagName)) return;
+        keys[e.code] = true; sound.unlock();
+        if (e.code === 'KeyV') { state.camMode = state.camMode==='3p'?'1p':'3p'; document.getElementById('btnCam').textContent='Cam: '+state.camMode.toUpperCase(); }
+        if (e.code === 'KeyK') { state.handOnBelly = !state.handOnBelly; document.getElementById('btnHand').classList.toggle('active-btn', state.handOnBelly); }
+        if (e.code === 'KeyL') { state.topLifted = !state.topLifted; document.getElementById('btnTop').classList.toggle('active-btn', state.topLifted); }
+        if (e.code === 'KeyH') { toggleHideUI(); }
+        if (e.code === 'KeyC') { cycleExamCam(); }
+        if (e.code === 'KeyF' && state.laborActive) { state.fundalHolding = true; }
+        if (e.code === 'Space' && state.laborActive) {
+          e.preventDefault();
+          if (!state.isPushing) performPushImpulse(1.0);
+          state.isPushing = true;
+          document.getElementById('btnPush').classList.add('pressing');
+        }
+        if (e.code === 'KeyB' && state.laborActive) {
+          sound.playBreath(); state.stamina = Math.min(100, state.stamina + 18); syncLaborUI();
+        }
+      });
+      window.addEventListener('keyup', e => {
+        keys[e.code] = false;
+        if (e.code === 'Space') { state.isPushing = false; document.getElementById('btnPush').classList.remove('pressing'); }
+        if (e.code === 'KeyF') { state.fundalHolding = false; }
+      });
+
+      function hitBelly(cx, cy) {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = ((cx - rect.left)/rect.width)*2 - 1; pointer.y = -((cy - rect.top)/rect.height)*2 + 1;
+        raycaster.setFromCamera(pointer, camera);
+        const h = raycaster.intersectObject(bellyMesh);
+        if (h.length) {
+          const local = bellyMesh.worldToLocal(h[0].point.clone());
+          const u = Math.max(-0.85, Math.min(0.85, local.x / 0.2));
+          const v = Math.max(-0.85, Math.min(0.85, local.y / 0.18));
+          if (state.examTool === 'hand') { state.handU = u; state.handV = v; }
+          else { state.probeU = u; state.probeV = v; }
+          return true;
+        }
+        return false;
+      }
+
+      canvas.addEventListener('pointerdown', e => {
+        sound.unlock(); lx = e.clientX; ly = e.clientY;
+        if (state.examActive && hitBelly(e.clientX, e.clientY)) isDraggingBelly = true;
+        else orbitDrag = true;
+      });
+      window.addEventListener('pointermove', e => {
+        if (isDraggingBelly) hitBelly(e.clientX, e.clientY);
+        else if (orbitDrag) { yaw -= (e.clientX - lx)*0.0055; pitch = Math.max(-0.5, Math.min(0.95, pitch + (e.clientY - ly)*0.0045)); lx = e.clientX; ly = e.clientY; }
+      });
+      window.addEventListener('pointerup', () => { isDraggingBelly = false; orbitDrag = false; });
+
+      function resize() { renderer.setSize(window.innerWidth, window.innerHeight, false); camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); }
+      window.addEventListener('resize', resize); resize(); syncUI();
+
+      let last = performance.now();
+      function loop(now) {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.04, (now - last) / 1000); last = now;
+
+        let isMoving = false;
+        if (!state.examActive) {
+          let fwd = (keys.KeyW||keys.ArrowUp?1:0) - (keys.KeyS||keys.ArrowDown?1:0);
+          let str = (keys.KeyD||keys.ArrowRight?1:0) - (keys.KeyA||keys.ArrowLeft?1:0);
+          const len = Math.hypot(fwd, str); isMoving = len > 0.05;
+          if (isMoving) {
+            fwd /= len; str /= len;
+            const dx = (-Math.sin(yaw)*fwd + Math.cos(yaw)*str)*1.85*dt;
+            const dz = (-Math.cos(yaw)*fwd - Math.sin(yaw)*str)*1.85*dt;
+            playerRoot.position.x = Math.max(-5.1, Math.min(5.1, playerRoot.position.x + dx));
+            playerRoot.position.z = Math.max(-4.1, Math.min(4.1, playerRoot.position.z + dz));
+            playerRoot.rotation.y = Math.atan2(dx, dz);
+            walkPhase += dt * 7.2;
+          }
+        }
+
+        // Posture animations (standing walk vs reclined exam)
+        reclineAmt += ((state.examActive ? 1 : 0) - reclineAmt) * Math.min(1, dt * 5);
+        handAmt += ((state.handOnBelly ? 1 : 0) - handAmt) * Math.min(1, dt * 6);
+        const swing = isMoving ? Math.sin(walkPhase) * 0.44 : 0;
+        hips.position.y = 0.89 - reclineAmt * 0.14;
+        hips.rotation.x = -reclineAmt * 1.48;
+        const isBirthing = state.laborActive && !['born','placenta','complete'].includes(state.laborStage);
+        const mcBoost = state.mcRobertsDone ? 0.55 : 0;
+        const birthHipX = isBirthing ? (-0.75 - mcBoost) : 0;
+        const birthKneeX = isBirthing ? (1.18 + mcBoost * 0.45) : 0;
+        const birthSplayZ = isBirthing ? 0.34 : 0;
+        leftLeg.hip.rotation.x = swing * (1 - reclineAmt) + birthHipX * reclineAmt;
+        rightLeg.hip.rotation.x = -swing * (1 - reclineAmt) + birthHipX * reclineAmt;
+        leftLeg.hip.rotation.z = -birthSplayZ * reclineAmt;
+        rightLeg.hip.rotation.z = birthSplayZ * reclineAmt;
+        leftLeg.knee.rotation.x = Math.max(0, -swing * 0.5) * (1 - reclineAmt) + (reclineAmt * 0.25 + birthKneeX * reclineAmt);
+        rightLeg.knee.rotation.x = Math.max(0, swing * 0.5) * (1 - reclineAmt) + (reclineAmt * 0.25 + birthKneeX * reclineAmt);
+        // Exact 2-bone IK hand-on-belly cradling pose (palms sit flush on the belly curve at any week/count!)
+        const bpH = BUMP_SHAPES[state.babies] || BUMP_SHAPES[1];
+        const curveH = Math.pow(Math.max(0, (state.week - 10) / 30), 1.2);
+        const rxH = bpH.rx * (0.72 + 0.28 * curveH);
+        const ryH = bpH.ry * (0.72 + 0.28 * curveH);
+        const rzH = 0.065 + bpH.rz * curveH;
+        const bCenterY = 0.14 + bpH.yShift;
+        const bCenterZ = 0.055;
+        const fabricPad = state.topLifted ? 0.0 : 0.015;
+        const DOWN = new THREE.Vector3(0, -1, 0);
+
+        function applyArmIK(arm, idleSwingX, u, v) {
+          // Idle/walk pose quaternions
+          const qShIdle = new THREE.Quaternion().setFromEuler(new THREE.Euler(idleSwingX, 0, arm.side * 0.12));
+          const qElIdle = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.14, 0, 0));
+
+          if (handAmt < 0.002) {
+            arm.shoulder.quaternion.copy(qShIdle);
+            arm.elbow.quaternion.copy(qElIdle);
+            arm.palm.rotation.set(0, 0, 0);
+            return;
+          }
+
+          // Compute exact target point on the front-lower belly surface (spine local space)
+          const w = Math.sqrt(Math.max(0.08, 1 - u * u - v * v));
+          const pear = 1 + Math.max(0, -v) * 0.16 * curveH;
+          const surf = new THREE.Vector3(u * rxH * pear, bCenterY + v * ryH, bCenterZ + w * rzH);
+          const nrm = new THREE.Vector3(u / (rxH * pear), v / ryH, w / rzH).normalize();
+          const target = surf.clone().addScaledVector(nrm, 0.014 + fabricPad);
+
+          const S = arm.shoulder.position.clone();
+          const L1 = 0.27, L2 = 0.265;
+          const toT = target.clone().sub(S);
+          const dist = Math.max(0.12, Math.min(L1 + L2 - 0.006, toT.length()));
+          const dir = toT.normalize();
+
+          // Pole vector pushes elbow comfortably downward & outward along the ribs
+          const pole = new THREE.Vector3(arm.side * (0.40 + rxH * 0.65), 0.15, -0.10);
+          const toPole = pole.sub(S);
+          const bendDir = toPole.sub(dir.clone().multiplyScalar(toPole.dot(dir))).normalize();
+          const cosA = Math.max(-1, Math.min(1, (L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist)));
+          const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+          const E = S.clone().addScaledVector(dir, cosA * L1).addScaledVector(bendDir, sinA * L1);
+
+          const upperDir = E.clone().sub(S).normalize();
+          const foreDir = target.clone().sub(E).normalize();
+
+          const qShIK = new THREE.Quaternion().setFromUnitVectors(DOWN, upperDir);
+          const foreLocal = foreDir.clone().applyQuaternion(qShIK.clone().invert()).normalize();
+          const qElIK = new THREE.Quaternion().setFromUnitVectors(DOWN, foreLocal);
+
+          arm.shoulder.quaternion.copy(qShIdle).slerp(qShIK, handAmt);
+          arm.elbow.quaternion.copy(qElIdle).slerp(qElIK, handAmt);
+          // Tilt palm lightly inward to cup the curve of the bump
+          arm.palm.rotation.set(0.15 * handAmt, -arm.side * 0.35 * handAmt, 0);
+        }
+
+        // Subtle, natural asymmetric cradling: right hand cups lower-front underside, left hand rests slightly higher on left-front
+        applyArmIK(rightArm, swing * 0.42, 0.44, -0.34);
+        applyArmIK(leftArm, -swing * 0.42, -0.42, -0.14);
+
+        if (state.autoRolling) {
+          state.targetRollDeg = Math.max(0, state.targetRollDeg - dt * 36);
+          state.tone = 36 + Math.sin(now * 0.005) * 9;
+          if (state.targetRollDeg <= 0) { state.autoRolling = false; state.ecvDone = true; state.presentation = 'cephalic'; document.getElementById('selPres').value='cephalic'; toast('Demo ECV Complete — Cephalic (0°)!'); syncUI(); }
+          document.getElementById('hudAngle').textContent = `${Math.round(state.rollDeg)}°`;
+          document.getElementById('lblDeg').textContent = `${Math.round(state.targetRollDeg)}°`;
+          document.getElementById('barProg').style.width = `${Math.round((1 - state.targetRollDeg/180)*100)}%`;
+        }
+
+        kickTimer -= dt;
+        if (kickTimer <= 0) { triggerKick(); kickTimer = Math.max(3.5, 8.5 - (state.babies - 1) * 0.65); }
+        updateBellyPhysics(dt);
+        updateLaborAndBirth(dt);
+        drawUS(dt);
+
+        if (state.examActive) {
+          headGroup.visible = true;
+          if (state.examCamMode === 'top') {
+            // Overhead ECV Top View looking straight down onto the belly & gloved hands
+            camera.position.lerp(new THREE.Vector3(3.06, 2.02, 1.82), Math.min(1, dt * 6));
+            camera.lookAt(3.06, 0.86, 1.80);
+          } else if (state.examCamMode === 'birth') {
+            // Direct Front Birth Camera looking between the flexed legs straight at the pelvic opening!
+            camera.position.lerp(new THREE.Vector3(4.12, 0.96, 1.80), Math.min(1, dt * 6));
+            camera.lookAt(3.22, 0.78, 1.80);
+          } else if (state.laborActive && ['pushing','crowning','head_out','shoulders','born'].includes(state.laborStage)) {
+            camera.position.lerp(new THREE.Vector3(3.92, 1.24, 2.48), Math.min(1, dt * 6));
+            camera.lookAt(3.28, 0.80, 1.80);
+          } else {
+            camera.position.lerp(new THREE.Vector3(3.65, 1.72, 2.55), Math.min(1, dt * 6));
+            camera.lookAt(3.15, 0.94, 1.8);
+          }
+        } else if (state.camMode === '1p') {
+          headGroup.visible = false;
+          camera.position.set(playerRoot.position.x, hips.position.y + 0.66, playerRoot.position.z);
+          camera.rotation.order = 'YXZ'; camera.rotation.y = yaw; camera.rotation.x = Math.max(-1.25, Math.min(0.85, -pitch));
+        } else {
+          headGroup.visible = true;
+          const d = 2.45;
+          camera.position.lerp(new THREE.Vector3(playerRoot.position.x + Math.sin(yaw)*Math.cos(pitch)*d, Math.max(0.55, 1.32 + Math.sin(pitch)*d*0.68), playerRoot.position.z + Math.cos(yaw)*Math.cos(pitch)*d), Math.min(1, dt * 10));
+          camera.lookAt(playerRoot.position.x, hips.position.y + 0.25, playerRoot.position.z);
+        }
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(loop);
+    });
+  })();
+  </script>
+</body>
+</html>
