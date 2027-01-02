@@ -559,8 +559,11 @@ body.ui-hidden #mPanelBtn, body.labor-mode #mPanelBtn, body.csec-mode #mPanelBtn
       <span id="lRule511" class="rule-511">5-1-1: 5m apart • 1m long • 1 hr</span>
     </div>
     <div class="birth-progress-wrap"><div id="lBirthBar" class="birth-progress-fill"></div></div>
-    <select aria-label="Birth position" style="padding:6px;border-radius:8px;" onchange="state.birthPos=this.value; state.mcRobertsDone=false">
-      <option value="semi">Semi-recumbent</option><option value="lithotomy">Lithotomy</option><option value="mcroberts">McRoberts</option><option value="side">Side-lying</option><option value="allfours">Hands and knees</option><option value="kneel">Upright kneeling</option><option value="squat">Squatting</option><option value="stool">Birth stool / seated</option><option value="standing">Standing</option></select>
+    
+    <label style="display:block;font-size:12px;font-weight:700;">Birthing position
+      <select id="selBirthPos" style="display:block;width:100%;padding:8px;border-radius:8px;">
+      <option value="semi">Semi-recumbent</option><option value="litho_low">Lithotomy: low</option><option value="lithotomy">Lithotomy: mid</option><option value="litho_high">Lithotomy: high</option><option value="mcroberts">McRoberts</option><option value="side">Side-lying</option><option value="allfours">Hands and knees</option><option value="kneel">Upright kneeling</option><option value="squat">Supported squat</option><option value="stool">Birth stool</option><option value="standing">Standing</option></select></label>
+    <div id="posTip" style="font-size:11.5px;margin:4px 0 6px;">Back raised about 45°. Chin to chest, pull knees back with each push.</div>
     <div id="laborCue" class="labor-cue">Wait for a contraction wave to peak, then hold or tap SPACE to push!</div>
     <div id="dystociaBox">
       <button id="btnMcRoberts" class="l-btn warn">1. McRoberts Maneuver</button>
@@ -2158,18 +2161,19 @@ function rxWomanFrame(dt) {
   const tl = [[leftLeg, 'l'], [rightLeg, 'r']], ta = [[leftArm, 'l'], [rightArm, 'r']], sgn = ob => ob.hip ? ob.hip.position.x : ob.shoulder.position.x;
   for (const [o, sd] of tl) { const mine = (sgn(o) >= 0) === (W.at('thigh_' + sd)[0] >= 0) ? sd : (sd === 'l' ? 'r' : 'l');
     const k = o.knee.getWorldPosition(new THREE.Vector3()), an = o.knee.localToWorld(new THREE.Vector3(0, -.43, 0));
-    if (state.examActive || state.laborActive || state.csecActive) { k.y = Math.max(k.y, 0.775); an.y = Math.max(an.y, 0.775); }
+    if ((state.examActive || state.laborActive || state.csecActive) && !(rxUpright() && RX_POS[rxPosKey()].floor)) { k.y = Math.max(k.y, 0.775); an.y = Math.max(an.y, 0.775); }
     rxAim(b['thigh_' + mine], b['calf_' + mine], k); rxAim(b['calf_' + mine], b['foot_' + mine], an);
     const cq = b['calf_' + mine].getWorldQuaternion(new THREE.Quaternion()); b['foot_' + mine].quaternion.copy(cq.invert().multiply(o.knee.getWorldQuaternion(new THREE.Quaternion()))); g.updateMatrixWorld(true); }
   for (const [o, sd] of ta) { const mine = (o.shoulder.position.x >= 0) === (W.at('upperarm_' + sd)[0] >= 0) ? sd : (sd === 'l' ? 'r' : 'l');
     const elbow = o.elbow.getWorldPosition(new THREE.Vector3()), palm = o.palm.getWorldPosition(new THREE.Vector3());
     rxReach(W, mine, I, hp, hq, elbow, palm);
-    if (state.laborActive && ['pushing', 'crowning', 'head_out', 'shoulders'].includes(state.laborStage)) {
-      const knee = b['calf_' + mine].getWorldPosition(new THREE.Vector3()).lerp(b['thigh_' + mine].getWorldPosition(new THREE.Vector3()), 0.2);
-      knee.add(new THREE.Vector3(0, -0.03, (W.at('upperarm_' + mine)[0] >= 0 ? 1 : -1) * 0.07).applyQuaternion(new THREE.Quaternion()));
-      rxReach(W, mine, I, hp, hq, elbow, palm, knee);
-    }
-    const lying = (state.examActive || state.laborActive || state.csecActive) && !state.isPushing && !(state.laborActive && ['pushing', 'crowning', 'head_out', 'shoulders', 'born', 'placenta', 'complete'].includes(state.laborStage)), side = W.at('upperarm_' + mine)[0] >= 0 ? 1 : -1;
+    if (rxUpright()) {
+        const knee = b['calf_' + mine].getWorldPosition(new THREE.Vector3()).lerp(b['thigh_' + mine].getWorldPosition(new THREE.Vector3()), 0.2);
+        knee.y -= 0.03;
+        const goal = rxHandTarget(o, knee);
+        if (goal) rxReach(W, mine, I, hp, hq, elbow, palm, goal);
+      }
+      const lying = !(rxUpright() && ['bed', 'bar'].includes(RX_POS[rxPosKey()].hands) || rxUpright() && rxPosKey() === 'stool') && (state.examActive || state.laborActive || state.csecActive) && !state.isPushing && !(state.laborActive && ['pushing', 'crowning', 'head_out', 'shoulders', 'born', 'placenta', 'complete'].includes(state.laborStage)), side = W.at('upperarm_' + mine)[0] >= 0 ? 1 : -1;
     const onBelly = side > 0 && (state.handOnBelly || state.rubbing || state.autoRub);
     if (lying) {
       const L = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(hq).add(hp);
@@ -2402,26 +2406,54 @@ function rxFetalPose(bb, i) {
   bb.root.position.copy(c.multiplyScalar(.25).multiply(bb.root.scale).applyQuaternion(bb.root.quaternion)).negate();
 }
 
-/* ===== Birth positions: [hip height, pelvis tilt, side roll, spine, thigh world L, R, splay, knee L, R, forward shift] ===== */
+/* ===== Birth positions. th = thigh angle in the room (0 down, negative forward), knee = bend.
+   push = change at the peak of a push: [hip drop, pelvis tilt, spine curl, thigh, knee]. hands: where she holds. ===== */
 const RX_POS = {
-  semi:      ['Semi-recumbent', .76, -1.1, 0, .15, -2.2, -2.2, .34, 1.4, 1.4, 0],
-  lithotomy: ['Lithotomy', .75, -1.48, 0, 0, -2.5, -2.5, .45, 1.6, 1.6, 0],
-  mcroberts: ['McRoberts (dystocia)', .75, -1.52, 0, .05, -2.95, -2.95, .36, 2.0, 2.0, 0],
-  side:      ['Side-lying', .8, -1.48, 1.45, .1, -2.4, -1.7, .12, 1.6, 1.0, 0],
-  allfours:  ['Hands and knees', 1.1, 1.45, 0, .05, 0, 0, .2, 1.55, 1.55, 0],
-  kneel:     ['Upright kneeling', 1.12, .12, 0, .2, -.2, -.2, .24, 1.65, 1.65, 0],
-  squat:     ['Squatting', .98, .35, 0, .25, -1.7, -1.7, .42, 2.3, 2.3, 0],
-  stool:     ['Birth stool / seated', 1.1, .05, 0, .2, -1.5, -1.5, .36, 1.5, 1.5, 0],
-  standing:  ['Standing', .89, .2, 0, .25, -.15, -.15, .2, .12, .12, .95]
+  semi:      { y: .80, rx: -1.0,  sp: .15, th: [-2.2, -2.2], knee: [1.4, 1.4], splay: .34, push: [0, 0, .3, -.18, .1],  hands: 'thighs', tip: 'Back raised about 45°. Chin to chest, pull knees back with each push.' },
+  litho_low: { y: .80, rx: -1.45, sp: .05, th: [-2.24, -2.24], knee: [.8, .8], splay: .45, push: [0, 0, .32, -.1, 0],   hands: 'thighs', tip: 'Low lithotomy: hips flexed about 45°, legs supported low.' },
+  lithotomy: { y: .80, rx: -1.45, sp: .05, th: [-3.0, -3.0], knee: [1.45, 1.45], splay: .45, push: [0, 0, .32, -.1, 0],   hands: 'thighs', tip: 'Standard (mid) lithotomy: hips and knees about 90°.' },
+  litho_high: { y: .80, rx: -1.45, sp: .05, th: [-3.5, -3.5], knee: [1.9, 1.9], splay: .45, push: [0, 0, .32, -.1, 0],   hands: 'thighs', tip: 'High lithotomy: hips about 120°. Keep time short; watch for nerve strain.' },
+  mcroberts: { y: .80, rx: -1.52, sp: .0,  th: [-2.95,-2.95],knee: [2.0, 2.0], splay: .36, push: [0, 0, .18, -.08, 0],  hands: 'thighs', tip: 'Shoulder dystocia: thighs sharply onto abdomen, plus suprapubic pressure.' },
+  side:      { y: .82, rx: -1.45, ry: 1.45, sp: .15, th: [-2.3, -1.6], knee: [1.6, 1.0], splay: .12, push: [0, 0, .25, -.15, .1], hands: 'side', tip: 'Lateral: upper leg supported and drawn up. Good for a slower, controlled birth.' },
+  allfours:  { y: 1.20, rx: 1.4, sp: .0,  th: [0, 0],      knee: [1.6, 1.6], splay: .2,  push: [.02, -.1, .35, .12, .1], hands: 'bed', tip: 'Weight on hands and knees. Rounds back and rocks with pushes; used for breech and dystocia.' },
+  kneel:     { y: 1.20, rx: .3,  sp: .2,  th: [-.15, -.15], knee: [1.68, 1.68], splay: .24, push: [.04, .12, .25, -.12, .1], hands: 'bar', tip: 'Upright kneeling holding a support; leans forward and sinks with pushes.' },
+  squat:     { y: 1.02, rx: .35, sp: .25, th: [-1.9, -1.9], knee: [2.35, 2.35], splay: .42, push: [.03, .1, .25, -.1, .08], hands: 'bar', tip: 'Supported squat holding a bar; widens the pelvic outlet.' },
+  stool:     { y: .48, rx: .1,  sp: .2,  th: [-1.5, -1.5], knee: [1.5, 1.5], splay: .36, push: [0, .12, .35, -.08, .05], hands: 'thighs', floor: true, tip: 'Seated upright on a birth stool, feet flat, leaning forward to push.' },
+  standing:  { y: .87, rx: .25, sp: .25, th: [-.12, -.12], knee: [.12, .12], splay: .2,  push: [.08, .12, .2, -.35, .6],  hands: 'bar', floor: true, tip: 'Standing with support; knees bend with each push.' }
 };
+const rxPosKey = () => state.mcRobertsDone && state.birthPos !== 'allfours' ? 'mcroberts' : (state.birthPos || 'semi');
+const rxUpright = () => state.laborActive && !['born','placenta','complete'].includes(state.laborStage);
+const RXPROP = {};
 function rxBirthPosture() {
-  const on = state.laborActive && !['born','placenta','complete'].includes(state.laborStage);
-  if (!on) { hips.rotation.y = 0; return; }
-  const key = state.mcRobertsDone && (state.birthPos || 'semi') !== 'allfours' ? 'mcroberts' : (state.birthPos || 'semi');
-  const [, y, rx, ry, sp, tl, tr, z, kl, kr, fwd] = RX_POS[key];
-  hips.position.y = y; hips.rotation.set(rx, ry, 0); spine.rotation.x = sp + laborAnim.pushCurl * .22;
-  [[leftLeg, tl, kl, -z], [rightLeg, tr, kr, z]].forEach(([leg, t, k, zz]) => { leg.hip.rotation.set(t - rx, 0, zz); leg.knee.rotation.x = k; });
-  playerRoot.position.z = 1.8 + fwd;
+  for (const k in RXPROP) RXPROP[k].visible = false;
+  const sel = document.getElementById('selBirthPos');
+  if (sel && sel.value !== (state.birthPos || 'semi')) { state.birthPos = sel.value; state.mcRobertsDone = false; document.getElementById('posTip').textContent = RX_POS[sel.value].tip; }
+  if (!rxUpright()) { hips.rotation.y = 0; return; }
+  const key = rxPosKey(), P = RX_POS[key], u = laborAnim.pushCurl * (state.isPushing ? .88 + .12 * Math.sin(performance.now() * .006) : 1);
+  const [dy, drx, dsp, dth, dk] = P.push, rx = P.rx + drx * u;
+  hips.position.y = P.y - dy * u; hips.rotation.set(rx, P.ry || 0, 0); spine.rotation.x = P.sp + dsp * u;
+  [leftLeg, rightLeg].forEach((leg, n) => { leg.hip.rotation.set(P.th[n] + dth * u - rx, 0, (n ? 1 : -1) * P.splay); leg.knee.rotation.x = P.knee[n] + dk * u; });
+  playerRoot.position.z = 1.8 + (P.floor ? .95 : 0);
+  const prop = P.hands === 'bar' ? 'bar' : key === 'stool' ? 'stool' : null;
+  if (!prop) return;
+  if (!RXPROP[prop]) {
+    const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x8a949c, roughness: .4, metalness: .5 });
+    const add = (geo, x, y, z, rz) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.z = rz || 0; g.add(o); };
+    if (prop === 'bar') { add(new THREE.CylinderGeometry(.018, .018, .62, 12), 0, 0, 0, Math.PI / 2); for (const x of [-.3, .3]) add(new THREE.CylinderGeometry(.015, .015, .5, 10), x, -.25, 0); }
+    else { add(new THREE.TorusGeometry(.15, .045, 10, 24, Math.PI * 1.5), 0, .4, 0); g.children[0].rotation.x = Math.PI / 2; for (const x of [-.13, .13]) add(new THREE.CylinderGeometry(.022, .022, .4, 10), x, .2, 0); }
+    playerRoot.add(g); RXPROP[prop] = g;
+  }
+  RXPROP[prop].visible = true;
+  RXPROP[prop].position.set(0, prop === 'bar' ? (key === 'standing' ? 1.05 : 1.2) : 0, prop === 'bar' ? .45 : 0);
+}
+// hand targets for the chosen position (null = keep the normal pose)
+function rxHandTarget(o, knee) {
+  const P = RX_POS[rxPosKey()], x = o.shoulder.position.x >= 0 ? 1 : -1;
+  const at = (a, y, z) => playerRoot.localToWorld(new THREE.Vector3(a, y, z));
+  if (P.hands === 'bed') { const q = o.shoulder.getWorldPosition(new THREE.Vector3()); q.y = .73; return q; }
+  if (P.hands === 'bar') return at(x * .2, (rxPosKey() === 'standing' ? 1.05 : 1.2), .45);
+  if (P.hands === 'side') return x > 0 && state.isPushing ? knee : null;
+  return state.isPushing ? knee : null;
 }
 /* ===== Birth mechanics: head-first, breech (hands off, back to mother's front), dystocia, transverse ===== */
 function rxBirthBaby() {
@@ -5388,8 +5420,14 @@ function rxNewbornPose(bb, mode) {
             camera.position.lerp(new THREE.Vector3(3.06, 2.02, 1.82), Math.min(1, dt * 6));
             camera.lookAt(3.06, 0.86, 1.80);
           } else if (state.examCamMode === 'birth') {
-            camera.position.lerp(new THREE.Vector3(4.12, 0.96, 1.80), Math.min(1, dt * 6));
-            camera.lookAt(3.22, 0.78, 1.80);
+            hips.updateWorldMatrix(true, false);
+          const out = hips.localToWorld(new THREE.Vector3(0, -.09, .02));
+          const dir = new THREE.Vector3(0, -1, 0).applyQuaternion(hips.getWorldQuaternion(new THREE.Quaternion()));
+          const lying = Math.hypot(dir.x, dir.z) > .5; // outlet points sideways when lying or on all fours
+          if (lying) dir.y = 0; else dir.set(0, 0, 1).applyQuaternion(playerRoot.getWorldQuaternion(new THREE.Quaternion()));
+          const camPos = out.clone().addScaledVector(dir.normalize(), .8); camPos.y += lying ? .38 : .05;
+          camera.position.lerp(camPos, Math.min(1, dt * 6));
+            camera.lookAt(out.x, out.y - (camera.aspect < 1 ? .17 : 0), out.z); // sits above the panel on phones
           } else if (state.laborActive && ['pushing','crowning','head_out','shoulders','born'].includes(state.laborStage)) {
             camera.position.lerp(new THREE.Vector3(3.92, 1.24, 2.48), Math.min(1, dt * 6));
             camera.lookAt(3.28, 0.80, 1.80);
@@ -5415,6 +5453,72 @@ function rxNewbornPose(bb, mode) {
   const btn = document.getElementById('menuBtn'), set = open => { document.body.classList.toggle('menu-open', open); btn.textContent = open ? '✕' : '☰'; };
   btn.addEventListener('click', () => set(!document.body.classList.contains('menu-open')));
   document.getElementById('topRight').addEventListener('click', e => { if (e.target.closest('button')) set(false); });
+})();
+</script>
+<style>
+#laborPanel { max-height: calc(100vh - 56px); overflow-y: auto; box-sizing: border-box; }
+.fold-btn { display: block; width: 100%; flex: 0 0 auto; padding: 7px; margin: 0 0 4px; border-radius: 8px; border: 1px solid #ffffff44; background: #0006; color: #fff; font: 700 12px Inter, sans-serif; }
+#laborPanel.min > :not(.keep), #usPanel.min > :not(.keep) { display: none !important; }
+#laborPanel.min { max-height: 36vh !important; }
+#usPanel.min, #laborPanel.min { bottom: auto; height: auto !important; }
+#usPanel.min { bottom: auto !important; }
+@media (orientation: portrait) { #laborPanel.min { bottom: 6px !important; top: auto !important; } }
+</style>
+<script>
+(() => {
+  const fold = (id, keep, name) => {
+    const panel = document.getElementById(id); if (!panel) return;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'fold-btn keep';
+    const set = min => { panel.classList.toggle('min', min); btn.textContent = (min ? '▸ Show ' : '▾ Hide ') + name; };
+    for (const el of panel.children) if (keep.some(k => el.matches(k) || el.querySelector(k))) el.classList.add('keep');
+    panel.prepend(btn); btn.onclick = e => { e.stopPropagation(); set(!panel.classList.contains('min')); }; set(false);
+  };
+  fold('laborPanel', ['#laborCue', '#btnPush', '#btnBirthFrontCam'], 'labor details');
+  fold('usPanel', ['.us-head'], 'ultrasound');
+})();
+</script>
+<style>
+#selBirthPos { display: none !important; }
+.pos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin: 5px 0; }
+.pos-chip { padding: 7px 4px; border-radius: 10px; border: 1px solid #ffffff26; background: #ffffff10; color: #f4e9e4; font: 600 11.5px/1.2 Inter, sans-serif; }
+.pos-chip.on { background: #b8705c; border-color: #ffd9c9; color: #fff; }
+.drag-grip { flex: 0 0 auto; text-align: center; padding: 6px; cursor: move; touch-action: none; user-select: none; font: 700 11px Inter, sans-serif; color: #9fc9d1; }
+</style>
+<script>
+(() => {
+  const sel = document.getElementById('selBirthPos');
+  if (sel) {
+    const grid = document.createElement('div'); grid.className = 'pos-grid';
+    for (const o of sel.options) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'pos-chip' + (o.selected ? ' on' : ''); b.textContent = o.text;
+      b.onclick = e => { e.preventDefault(); sel.value = o.value; for (const c of grid.children) c.classList.toggle('on', c === b); };
+      grid.append(b);
+    }
+    sel.after(grid);
+  }
+  const props = ['left', 'top', 'right', 'bottom', 'width', 'max-height', 'transform'];
+  for (const id of ['usPanel', 'laborPanel']) {
+    const panel = document.getElementById(id); if (!panel) continue;
+    const grip = document.createElement('div'); grip.className = 'drag-grip keep'; grip.textContent = '⠿ Drag to move · double-tap to reset';
+    panel.prepend(grip);
+    const reset = () => props.forEach(k => panel.style.removeProperty(k));
+    let from = null, lastTap = 0;
+    grip.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (Date.now() - lastTap < 300) { reset(); lastTap = 0; return; }
+      lastTap = Date.now();
+      const r = panel.getBoundingClientRect(); from = { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width };
+      grip.setPointerCapture(e.pointerId);
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!from) return;
+      const x = Math.max(0, Math.min(innerWidth - from.w, e.clientX - from.x)), y = Math.max(0, Math.min(innerHeight - 70, e.clientY - from.y));
+      const v = { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto', width: from.w + 'px', 'max-height': (innerHeight - y - 6) + 'px', transform: 'none' };
+      for (const k in v) panel.style.setProperty(k, v[k], 'important');
+    });
+    for (const t of ['pointerup', 'pointercancel']) grip.addEventListener(t, () => { from = null; });
+    addEventListener('orientationchange', reset);
+  }
 })();
 </script>
 </body>
